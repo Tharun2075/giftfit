@@ -23,12 +23,15 @@ export function ResultReveal({ fit, recipientName, delay = 0 }: { fit: FittingVi
   }, [fit.result?.src, delay]);
   if (!fit.result) return null;
   return (
-    <div className="side">
-      <figure className="src" style={{ margin: 0 }}>
-        <img src={fit.garment.image} alt={`Product photo: ${fit.garment.title}`} />
-        <figcaption className="note">{fit.garment.title}</figcaption>
+    <div className="side" data-testid="pair">
+      <figure className="src" style={{ margin: 0 }} data-testid="source">
+        <div className="pairlabel">Garment</div>
+        <img src={fit.garment.image} alt={`Product photo: ${fit.garment.title}`} data-testid="source-img" />
+        <figcaption className="note" data-testid="source-name">{fit.garment.title}</figcaption>
       </figure>
+      <div className="pairarrow" aria-hidden="true">{"\u2192"}</div>
       <figure className="result" style={{ margin: 0 }} data-testid="result">
+        <div className="pairlabel" style={{ padding: "6px 12px 0" }}>On {recipientName}</div>
         <img src={fit.result.src} alt={fit.result.alt} data-testid="result-img" />
         <div className="tissue" ref={tissue} aria-hidden="true">for {recipientName}</div>
         <figcaption className="caption" data-testid="caption">

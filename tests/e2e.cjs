@@ -103,6 +103,9 @@ async function scopedLog(req, tok) {
     const capsG = await giver.locator('[data-testid="caption"]').allInnerTexts();
     const capsP = await phone.locator('[data-testid="caption"]').allInnerTexts();
     const alts = await giver.locator('[data-testid="result-img"]').evaluateAll((els) => els.map((e) => e.getAttribute("alt")));
+    const pairs = async (pg) => pg.locator('[data-testid="pair"]').evaluateAll((els) => els.map((e) => ({ name: (e.querySelector('[data-testid="source-name"]') || {}).textContent || "", imgOk: !!(e.querySelector('[data-testid="source-img"]') || {}).naturalWidth, hasRes: !!e.querySelector('[data-testid="result-img"]'), sameRow: (() => { const a = e.querySelector('[data-testid="source"]').getBoundingClientRect(), b = e.querySelector('[data-testid="result"]').getBoundingClientRect(); return Math.abs(a.top - b.top) < 40 || a.bottom <= b.top + 2; })() })));
+    const pairsP = await pairs(phone), pairsG = await pairs(giver);
+    const noHScroll = await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     await phone.click('[data-testid="pick-1"]');
     await giver.waitForSelector('[data-testid="picked-badge"]', { timeout: 10000 });
     const pickTxt = await giver.locator('[data-testid="pick-status"]').innerText();
@@ -137,6 +140,8 @@ async function scopedLog(req, tok) {
     fs.writeFileSync(`${OUT}/log-t1.json`, (await scopedLog(req, giverTok)).text);
     check("T1 giver can shortlist 3 (4th disabled)", fourthDisabled);
     check("T1 3 results on both screens within 90 s", secs <= 90, `${secs.toFixed(1)} s`);
+    check("T1 every result is paired with its source garment (thumbnail + name), both screens", pairsP.length === 3 && pairsG.length === 3 && [...pairsP, ...pairsG].every((x) => x.name.length > 2 && x.imgOk && x.hasRes && x.sameRow) && new Set(pairsP.map((x) => x.name)).size === 3 && JSON.stringify(pairsP.map((x) => x.name)) === JSON.stringify(pairsG.map((x) => x.name)), pairsP.map((x) => x.name).join(" | "));
+    check("T1 recipient result screen has no horizontal scroll", noHScroll);
     check("T1 caption on every result, both screens", capsG.length === 3 && capsP.length === 3 && [...capsG, ...capsP].every((c) => /AI try-on - fit, colour and drape may differ/.test(c)), capsG[0]);
     check("T1 alt text says AI + may differ on every result", alts.length === 3 && alts.every((t) => /AI-generated/.test(t || "") && /may differ/.test(t || "")), alts[0]);
     check("T1 3 POST /tryons (one per garment), each consent true + own Idempotency-Key, all 202", cr.length === 3 && cr.every((c) => c.consent === 1 && c.status === 202 && c.attempt === 1) && keys.size === 3 && [...keys].every((k) => new RegExp(`^gf-${info.id}-a1-g[0-2]$`).test(k)), [...keys].join(" "));
