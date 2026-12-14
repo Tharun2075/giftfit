@@ -19,7 +19,7 @@ export async function POST(req: Request) {
     case "gift": {
       const col = b.kind === "g" ? "giver_token" : "recipient_token";
       const g = await one<{ id: string; state: string; needs_review: string | null }>(`SELECT id, state, needs_review FROM gifts WHERE ${col}=?`, [b.token]);
-      const fittings = g ? await all("SELECT idx, garment_id, state, idempotency_key, reject_code, needs_review FROM fittings WHERE gift_id=? ORDER BY attempt, idx", [g.id]) : [];
+      const fittings = g ? await all("SELECT idx, garment_id, state, idempotency_key, reject_code, needs_review, (result_jpeg IS NOT NULL) AS has_bytes, (result_alt IS NOT NULL) AS has_alt FROM fittings WHERE gift_id=? ORDER BY attempt, idx", [g.id]) : [];
       const log = g ? await all("SELECT method,path,idempotency_key,attempt,status,code,consent FROM request_log WHERE gift_id=? ORDER BY seq", [g.id]) : [];
       const charged = g
         ? await one<{ n: number }>(

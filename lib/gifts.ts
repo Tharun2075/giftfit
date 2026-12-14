@@ -1,8 +1,8 @@
 import "server-only";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { InValue } from "@libsql/client";
-import { all, one, run } from "./db";
-import { client, errCode, garmentImageId, resultBytes } from "./clothsy";
+import { all, db, one, run } from "./db";
+import { client, errCode, garmentImageId, resultBytes, scrubUrls } from "./clothsy";
 import { burnCaption } from "./caption";
 import { garmentById, type Garment } from "./garments";
 
@@ -140,12 +140,38 @@ export async function cas(g: Gift, to: State, patch: Record<string, InValue> = {
 /** Fitting compare-and-set: the same rule, one row per garment. */
 async function fcas(f: Fitting, to: FitState, patch: Record<string, InValue> = {}): Promise<boolean> {
   const { sets, vals } = setClause(patch);
-  const r = await run(`UPDATE fittings SET ${sets.join(",")} WHERE id=? AND version=? AND state=?`, [to, ...vals, f.id, f.version, f.state]);
+  // Gate: a fitting may only move while its gift is still fitting. A late result after
+  // erase/expiry/decline finds no matching row and writes nothing (test T2g).
+  const r = await run(
+    `UPDATE fittings SET ${sets.join(",")} WHERE id=? AND version=? AND state=? AND EXISTS(SELECT 1 FROM gifts WHERE id=fittings.gift_id AND state='fitting')`,
+    [to, ...vals, f.id, f.version, f.state],
+  );
   return r.rowsAffected === 1;
 }
 
-async function clearResults(giftId: string) {
-  await run("UPDATE fittings SET result_jpeg=NULL WHERE gift_id=?", [giftId]);
+/**
+ * Close a gift (expired or declined) in ONE write transaction: the gift CAS, then, only if
+ * that CAS won (checked inside SQL against the new version), every open fitting is rejected
+ * and every stored result is wiped. Returns the closed gift, or null if someone moved first.
+ */
+async function closeGift(g: Gift, to: "expired" | "declined", patch: Record<string, InValue> = {}): Promise<Gift | null> {
+  const now = Date.now();
+  const { sets, vals } = setClause({ ...patch, updated_at: now });
+  const won = "EXISTS(SELECT 1 FROM gifts WHERE id=? AND state=? AND version=?)";
+  const wonArgs: InValue[] = [g.id, to, g.version + 1];
+  const c = await db();
+  const rs = await c.batch(
+    [
+      { sql: `UPDATE gifts SET ${sets.join(",")} WHERE id=? AND version=? AND state=?`, args: [to, ...vals, g.id, g.version, g.state] },
+      {
+        sql: `UPDATE fittings SET state='rejected', version=version+1, reject_code='GIFT_CLOSED', reject_reason='The gift was closed before this try-on finished.' WHERE gift_id=? AND state='fitting' AND ${won}`,
+        args: [g.id, ...wonArgs],
+      },
+      { sql: `UPDATE fittings SET result_jpeg=NULL, result_alt=NULL WHERE gift_id=? AND ${won}`, args: [g.id, ...wonArgs] },
+    ],
+    "write",
+  );
+  return rs[0].rowsAffected === 1 ? byId(g.id) : null;
 }
 
 export async function consent(t: string, body: { consent?: unknown; adult?: unknown }, device: string) {
@@ -164,16 +190,19 @@ export async function decline(t: string) {
   const g = await byToken("r", t);
   if (!g) throw new GiftError("NOT_FOUND", "This gift link is not valid.", 404);
   if (!["created", "consented", "rejected"].includes(g.state)) return g;
-  return (await cas(g, "declined", { person_image_id: null })) ?? byId(g.id);
+  return (await closeGift(g, "declined", { person_image_id: null })) ?? byId(g.id);
 }
 
 export async function erase(t: string) {
   const g = await byToken("r", t);
   if (!g) throw new GiftError("NOT_FOUND", "This gift link is not valid.", 404);
-  if (g.state === "expired") return g;
-  const next = await cas(g, "expired", { person_image_id: null, needs_review: null });
-  await clearResults(g.id);
-  return next ?? byId(g.id);
+  // Retry the CAS if a poll moved the gift between our read and our write.
+  for (let cur: Gift | null = g, i = 0; cur && i < 5; cur = await byId(g.id), i++) {
+    if (cur.state === "expired") return cur;
+    const next = await closeGift(cur, "expired", { person_image_id: null, needs_review: null });
+    if (next) return next;
+  }
+  return byId(g.id);
 }
 
 /** Recipient taps a favourite (index of a finished fitting) or "none". Giver sees it. */
@@ -259,7 +288,10 @@ async function submit(f: Fitting, personImageId: string) {
     consent: true,
     idempotencyKey: f.idempotency_key,
   });
-  await run("UPDATE fittings SET job_id=?, last_poll_at=? WHERE id=? AND state='fitting'", [job.id, Date.now(), f.id]);
+  await run(
+    "UPDATE fittings SET job_id=?, last_poll_at=? WHERE id=? AND state='fitting' AND EXISTS(SELECT 1 FROM gifts WHERE id=fittings.gift_id AND state='fitting')",
+    [job.id, Date.now(), f.id],
+  );
 }
 
 const RETAKE = new Set(["PERSON_PHOTO_REJECTED", "IMAGE_REJECTED", "UNSUPPORTED_IMAGE", "IMAGE_TOO_LARGE", "INVALID_IMAGE_ID"]);
@@ -286,8 +318,7 @@ async function onStartError(fid: string, e: unknown, canResume: boolean) {
 export async function advance(g: Gift): Promise<Gift> {
   const now = Date.now();
   if (g.state !== "expired" && now > g.expires_at) {
-    const next = await cas(g, "expired", { person_image_id: null });
-    await clearResults(g.id);
+    const next = await closeGift(g, "expired", { person_image_id: null });
     return next ?? advance(await byId(g.id));
   }
   if (g.state !== "fitting") return g;
@@ -328,7 +359,7 @@ async function advanceFitting(g: Gift, f: Fitting, now: number) {
         await fcas(f, "rejected", {
           reject_code: "RESULT_DOWNLOAD_FAILED",
           reject_reason: "The finished picture could not be fetched. Please send the photo again.",
-          needs_review: `RESULT_DOWNLOAD_FAILED: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300),
+          needs_review: `RESULT_DOWNLOAD_FAILED: ${scrubUrls(e instanceof Error ? e.message : String(e))}`.slice(0, 300),
         });
         return;
       }
@@ -349,13 +380,13 @@ async function advanceFitting(g: Gift, f: Fitting, now: number) {
     }
     if (now - f.started_at > REVIEW_AFTER_MS && !f.needs_review) {
       await run("UPDATE fittings SET needs_review=? WHERE id=?", ["Fitting pending over 5 minutes", f.id]);
-      await run("UPDATE gifts SET needs_review=? WHERE id=?", ["Fitting pending over 5 minutes", g.id]);
+      await run("UPDATE gifts SET needs_review=? WHERE id=? AND state='fitting'", ["Fitting pending over 5 minutes", g.id]);
     }
   } catch (e) {
     const { code, message } = errCode(e);
     if (!TRANSIENT.has(code)) {
       await run("UPDATE fittings SET needs_review=? WHERE id=?", [`${code}: ${message}`.slice(0, 300), f.id]);
-      await run("UPDATE gifts SET needs_review=? WHERE id=?", [`${code}: ${message}`.slice(0, 300), g.id]);
+      await run("UPDATE gifts SET needs_review=? WHERE id=? AND state='fitting'", [`${code}: ${message}`.slice(0, 300), g.id]);
     }
   }
 }

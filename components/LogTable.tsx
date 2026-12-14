@@ -53,7 +53,7 @@ export function LogTable() {
             {data.rows.map((r) => (
               <tr key={r.seq}>
                 <td className="mono">{new Date(Number(r.at)).toLocaleTimeString()}</td>
-                <td className="mono">{r.method} {r.path.replace(/\/tryons\/.+/, "/tryons/{id}").replace(/^\/i\/.+/, "resultUrl (download)")}</td>
+                <td className="mono">{r.method} {r.path.replace(/\/tryons\/.+/, "/tryons/{id}")}</td>
                 <td className="mono">{r.idempotency_key ?? "-"}</td>
                 <td>{r.attempt > 1 ? <strong className="warn">retry {r.attempt - 1}</strong> : r.attempt}</td>
                 <td className={r.status && r.status < 300 ? "ok" : "error"}>{r.status ?? "net"}</td>

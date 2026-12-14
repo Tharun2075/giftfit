@@ -1,4 +1,11 @@
-# BUILD REPORT - Giftfit v0.2 (round 2, 2026-12-14)
+# BUILD REPORT - Giftfit v0.2b (round 2b, 2026-12-14)
+
+Round 2b (security review of 84b3dcb): 31/31 browser checks pass, plus T8, tsc and brand-check.
+- The result download is logged as the fixed path /result-download; URLs are scrubbed from NETWORK_ERROR notes, error messages and needs_review (scrubUrls in lib/clothsy.ts). T9 now also checks that no log row or response holds a result URL or a gift token.
+- Erase/expiry race closed: fitting writes need the gift to still be fitting (EXISTS gate in fcas and the job_id write). closeGift() runs the gift CAS, rejects open fittings (GIFT_CLOSED) and wipes results in one libSQL write batch, gated on the CAS having won. Erase retries its CAS up to 5 times. New T2g uses the mock fault RESULT_SLOW (4 s late download) and expires the gift mid-download: nothing survives.
+- README: the STAT slot is filled with the CivicScience line and the Finder impact line.
+
+## Round 2 (84b3dcb)
 
 STATUS: 29/29 browser checks pass on the production build (mock adapter), plus T8, tsc and brand-check. Not deployed, nothing outbound, no git remote.
 Round 2 changes:

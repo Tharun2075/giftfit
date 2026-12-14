@@ -84,7 +84,9 @@ export async function mockFetch(input: string | URL | Request, init: RequestInit
   // resultUrl download: public URL, no auth header (like the real CDN link).
   if (url.hostname === MOCK_RESULT_HOST) {
     if (method !== "GET") return err("NOT_FOUND");
-    if ((await popFault("result_faults")) === "RESULT_404") return Response.json({ error: "Not found", code: "NOT_FOUND" }, { status: 404 });
+    const rf = await popFault("result_faults");
+    if (rf === "RESULT_404") return Response.json({ error: "Not found", code: "NOT_FOUND" }, { status: 404 });
+    if (rf === "RESULT_SLOW") await new Promise((r) => setTimeout(r, 4000)); // test T2g: download still in flight when the gift closes
     try {
       const bytes = await mockResultBytes(url.pathname.split("/").pop()!);
       return new Response(new Uint8Array(bytes), { status: 200, headers: { "Content-Type": "image/jpeg" } });

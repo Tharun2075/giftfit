@@ -2,7 +2,9 @@
 
 **Giftfit is a gifting app built on the Clothsy AI virtual try-on API** (HackTheFashion Global'26, track: Try-On Commerce). The giver shortlists up to three pieces and sends a link. The recipient says yes on their own phone (18+), takes one selfie, and Clothsy AI tries every piece on them. They tap a favourite, and the giver sees the try-ons and the pick before paying. The gift moment moves from "I hope it fits" to "they already chose it". The giver never sees the selfie.
 
-<!-- STAT -->
+Over a third of holiday gift recipients (35%) return or exchange a gift; 51% of those returns are clothing and accessories, and wrong size or fit is the top reason ([CivicScience, Jan 2026](https://civicscience.com/over-one-third-of-holiday-gift-receivers-plan-to-return-or-exchange-at-least-one-gift-this-year/)).
+
+Impact: clothing and accessories are the most unwanted gift category (43%) ([Finder, 2024](https://www.finder.com/banking/unwanted-gifts)). Giftfit lets the recipient choose the piece and see the fit before anyone pays.
 
 Try-on by Clothsy AI
 
@@ -10,12 +12,13 @@ Try-on by Clothsy AI
 
 ## What happens between the two phones
 
-One gift is one row in `gifts` with a version number, plus one row per shortlisted piece in `fittings`. Every state change on either table is a compare-and-set, so two taps, two tabs or two devices can never start a second paid try-on:
+One gift is one row in `gifts` with a version number, plus one row per shortlisted piece in `fittings`. Every state change on either table is a compare-and-set, so two taps, two tabs or two devices can never start a second paid try-on. A fitting can only change while its gift is still fitting, and closing a gift (erase, expiry, decline) rejects open fittings and wipes results in one transaction, so a late result cannot reappear:
 
 ```ts
-// lib/gifts.ts:137 (gifts)  and  lib/gifts.ts:143 (fittings)
+// lib/gifts.ts:137 (gifts), lib/gifts.ts:146 (fittings), closeGift() lib/gifts.ts:157 (one transaction)
 UPDATE gifts    SET state=?, version=version+1, ... WHERE id=? AND version=? AND state=?
 UPDATE fittings SET state=?, version=version+1, ... WHERE id=? AND version=? AND state=?
+                AND EXISTS(SELECT 1 FROM gifts WHERE id=fittings.gift_id AND state='fitting')
 ```
 
 ```mermaid
@@ -49,7 +52,7 @@ sequenceDiagram
     loop every status read (G or R), at most one Clothsy poll per 2.5 s per piece
         S->>C: GET /tryons/id
     end
-    S->>C: GET resultUrl (logged download; a 404 ends that piece as needs_review, never stuck)
+    S->>C: GET resultUrl (logged as /result-download, never the secret link; a 404 ends that piece as needs_review)
     Note over S: caption + AI label (XMP) burned in, CAS fitting -> done
     Note over S: all pieces settled: gift -> done, selfie id dropped, 24 h expiry starts
     S-->>R: try-ons with "This one" / "None of these"
@@ -66,7 +69,7 @@ A gift costs **1 to 3 Clothsy try-ons** (one per shortlisted piece). Rejected ph
 
 ## Real request log (from the e2e run, `CLOTHSY_MODE=mock`)
 
-Each gift has its own log page at `/log?token=<gift token>` (screenshot: docs/request-log.png). The excerpts below are pasted from that log for three test gifts. The log stores no image ids and no photos.
+Each gift has its own log page at `/log?token=<gift token>` (screenshot: docs/request-log.png). The excerpts below are pasted from that log for three test gifts. The log stores no image ids, no photos and no result links (the download is logged as `/result-download`).
 
 T1: three pieces, one selfie upload, three parallel try-ons, each with `consent: true` and its own key:
 
@@ -84,9 +87,9 @@ T1: three pieces, one selfie upload, three parallel try-ons, each with `consent:
 11:01:43.490  GET  /tryons/{id}           -                                                try 1  200  success                consent=-
 11:01:43.491  GET  /tryons/{id}           -                                                try 1  200  success                consent=-
 11:01:43.491  GET  /tryons/{id}           -                                                try 1  200  success                consent=-
-11:01:43.492  GET  resultUrl (download)   -                                                try 1  200  -                      consent=-
-11:01:43.492  GET  resultUrl (download)   -                                                try 1  200  -                      consent=-
-11:01:43.492  GET  resultUrl (download)   -                                                try 1  200  -                      consent=-
+11:01:43.492  GET  /result-download       -                                                try 1  200  -                      consent=-
+11:01:43.492  GET  /result-download       -                                                try 1  200  -                      consent=-
+11:01:43.492  GET  /result-download       -                                                try 1  200  -                      consent=-
 ```
 
 T2c: `RATE_LIMITED` twice, then accepted. All three tries use the **same** Idempotency-Key, so Clothsy charges once:
@@ -98,7 +101,7 @@ T2c: `RATE_LIMITED` twice, then accepted. All three tries use the **same** Idemp
 11:02:07.230  POST /tryons                gf-6b71006f-e0d8-4353-99b0-e7fc947047e7-a1-g0    try 3  202  -                      consent=true  "Bordeaux cotton straight kurta"
 11:02:10.249  GET  /tryons/{id}           -                                                try 1  200  pending                consent=-
 11:02:13.259  GET  /tryons/{id}           -                                                try 1  200  success                consent=-
-11:02:13.260  GET  resultUrl (download)   -                                                try 1  200  -                      consent=-
+11:02:13.260  GET  /result-download       -                                                try 1  200  -                      consent=-
 ```
 
 T2b: `PERSON_PHOTO_REJECTED`. The recipient sees the API's reason and retakes the photo; attempt 2 gets a new key (`-a2-`):
@@ -110,7 +113,7 @@ T2b: `PERSON_PHOTO_REJECTED`. The recipient sees the API's reason and retakes th
 11:01:56.912  POST /tryons                gf-48628159-1c41-4f98-88e0-e96e2e3e0e34-a2-g0    try 1  202  -                      consent=true  "Bordeaux cotton straight kurta"
 11:02:00.744  GET  /tryons/{id}           -                                                try 1  200  pending                consent=-
 11:02:04.754  GET  /tryons/{id}           -                                                try 1  200  success                consent=-
-11:02:04.755  GET  resultUrl (download)   -                                                try 1  200  -                      consent=-
+11:02:04.755  GET  /result-download       -                                                try 1  200  -                      consent=-
 ```
 
 ## Tests
@@ -130,11 +133,12 @@ Start the production build in mock mode with the test hooks on, then run the bro
 | T2d | After 24 h: "This fitting has expired", every result URL returns 410 with no image bytes | PASS |
 | T2e | Partial failure: 3 pieces, one GARMENT_REJECTED. Gift done with 2 try-ons and 2 charges. Recipient is told which piece failed; the giver gets a generic note. | PASS |
 | T2f | Result download returns 404: that piece ends rejected with needs_review, the gift asks for a retake, and nothing is left stuck | PASS |
+| T2g | The gift expires while a result download is still running (mock answers 4 s late): the late result writes nothing, the fitting is closed, and no bytes or alt text survive. The result URL returns 410. | PASS |
 | T3 | Fit without consent gives 403 with zero Clothsy calls. Unticked 18+ is refused. The giver's JSON and URLs never expose the selfie or its id. | PASS |
 | T8 | Built with a sentinel key: 0 hits for the variable name or the value in `.next/static`, no `NEXT_PUBLIC_` anywhere | PASS (`CLOTHSY_API_KEY=clothsy_live_SENTINEL npx next build && grep -rl "CLOTHSY_API_KEY\|SENTINEL" .next/static` prints nothing) |
-| T9 | `/api/log` gives 404 for anonymous users, a wrong admin token or an unknown gift token. A gift token returns only that gift's rows. `x-admin-token` returns all gifts. No `img_` in any log response. `/log` stays private without a token. | PASS |
+| T9 | `/api/log` gives 404 for anonymous users, a wrong admin token or an unknown gift token. A gift token returns only that gift's rows. `x-admin-token` returns all gifts. No `img_`, no result URL and no gift token in any log response, and no result URL in any gift response. `/log` stays private without a token. | PASS |
 
-29/29 browser checks pass, plus T8, `tsc --noEmit` and `brand-check`.
+31/31 browser checks pass, plus T8, `tsc --noEmit` and `brand-check`.
 
 ## Limits
 

@@ -19,10 +19,16 @@ export function mode(): Mode {
 
 type Ctx = { giftId?: string };
 
-function loggingFetch(ctx: Ctx, base: typeof fetch): typeof fetch {
+/** Strip any URL from free text (error strings can carry the secret resultUrl). */
+export function scrubUrls(t: string): string {
+  return t.replace(/https?:\/\/[^\s"')]+/gi, "<url>");
+}
+
+// logPath: a fixed label logged instead of the real path (the resultUrl is a secret link).
+function loggingFetch(ctx: Ctx, base: typeof fetch, logPath?: string): typeof fetch {
   return (async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-    const p = url.pathname.replace(/^.*\/api\/v1/, "");
+    const p = logPath ?? url.pathname.replace(/^.*\/api\/v1/, "");
     const method = (init.method || "GET").toUpperCase();
     const headers = new Headers(init.headers);
     const key = headers.get("idempotency-key");
@@ -46,7 +52,7 @@ function loggingFetch(ctx: Ctx, base: typeof fetch): typeof fetch {
     } catch (e) {
       await run(
         "INSERT INTO request_log(at,mode,gift_id,method,path,idempotency_key,attempt,status,code,ms,consent,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-        [t0, mode(), ctx.giftId ?? null, method, p, key, attempt, null, "NETWORK_ERROR", Date.now() - t0, consent, String(e).slice(0, 200)],
+        [t0, mode(), ctx.giftId ?? null, method, p, key, attempt, null, "NETWORK_ERROR", Date.now() - t0, consent, scrubUrls(String(e)).slice(0, 200)],
       );
       throw e;
     }
@@ -105,7 +111,7 @@ export async function garmentImageId(g: Garment, ctx: Ctx): Promise<string> {
  */
 export async function resultBytes(resultUrl: string, ctx: Ctx = {}): Promise<Buffer> {
   const base = mode() === "live" ? (globalThis.fetch.bind(globalThis) as typeof fetch) : (mockFetch as typeof fetch);
-  const r = await loggingFetch(ctx, base)(resultUrl, { method: "GET", redirect: "follow" });
+  const r = await loggingFetch(ctx, base, "/result-download")(resultUrl, { method: "GET", redirect: "follow" });
   if (!r.ok) throw new Error(`result download failed: HTTP ${r.status}`);
   const ct = r.headers.get("content-type") || "";
   if (!/^image\/(jpeg|png|webp)/.test(ct)) throw new Error(`result download failed: content-type ${ct || "missing"}`);
@@ -114,5 +120,5 @@ export async function resultBytes(resultUrl: string, ctx: Ctx = {}): Promise<Buf
 
 export function errCode(e: unknown): { code: string; message: string; status?: number } {
   if (e instanceof ClothsyError) return { code: String(e.code ?? "UNKNOWN"), message: e.message, status: e.status };
-  return { code: "UNKNOWN", message: e instanceof Error ? e.message : String(e) };
+  return { code: "UNKNOWN", message: scrubUrls(e instanceof Error ? e.message : String(e)) };
 }

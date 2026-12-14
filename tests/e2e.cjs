@@ -67,7 +67,7 @@ async function uploadPhoto(page, fixture) {
 
   
 const creates = (info) => info.log.filter((l) => l.method === "POST" && l.path === "/tryons");
-const downloads = (info) => info.log.filter((l) => l.method === "GET" && l.path.startsWith("/i/"));
+const downloads = (info) => info.log.filter((l) => l.method === "GET" && l.path === "/result-download");
 async function scopedLog(req, tok) {
   const r = await req.get(`${URL}/api/log?token=${tok}`);
   return { status: r.status(), text: await r.text() };
@@ -275,6 +275,29 @@ async function scopedLog(req, tok) {
     check("T2f", false, String(e).slice(0, 300));
   }
 
+  // ---------- T2g gift expires while a result download is still in flight ----------
+  try {
+    const gft = await newGift(req, "Ritu");
+    await hook(req, { op: "faults", faults: [], resultFaults: ["RESULT_SLOW"] });
+    await req.post(`${URL}/api/gifts/r/${gft.r}/consent`, { data: { consent: true, adult: true } });
+    await req.post(`${URL}/api/gifts/r/${gft.r}/fit`, { multipart: { photo: { name: "me.jpg", mimeType: "image/jpeg", buffer: fixture } }, timeout: 60000 });
+    await new Promise((r) => setTimeout(r, 5800)); // mock job finishes after 5 s
+    const inflight = req.get(`${URL}/api/gifts/r/${gft.r}`, { timeout: 30000 }); // starts the slow (4 s) download
+    await new Promise((r) => setTimeout(r, 1500));
+    await hook(req, { op: "expire", kind: "r", token: gft.r });
+    const after = await (await req.get(`${URL}/api/gifts/r/${gft.r}`)).json();
+    await inflight;
+    await new Promise((r) => setTimeout(r, 500));
+    const late = await (await req.get(`${URL}/api/gifts/g/${gft.g}`)).json();
+    const info = await hook(req, { op: "gift", kind: "r", token: gft.r });
+    const res = await req.get(`${URL}/api/gifts/g/${gft.g}/result?f=0&v=99`);
+    const dl = downloads(info);
+    globalThis.t2g = gft;
+    check("T2g expiry during an in-flight download: late result writes nothing (no bytes, no alt, fitting closed)", after.state === "expired" && late.state === "expired" && info.fittings.length === 1 && info.fittings.every((f) => f.state === "rejected" && f.reject_code === "GIFT_CLOSED" && !f.has_bytes && !f.has_alt) && dl.length === 1 && dl[0].status === 200 && res.status() === 410, `state=${late.state} fittings=${info.fittings.map((f) => `${f.state}/${f.reject_code}/bytes=${f.has_bytes}`).join(",")} lateDownload=${dl.map((d) => d.status)} result=${res.status()}`);
+  } catch (e) {
+    check("T2g", false, String(e).slice(0, 300));
+  }
+
   // ---------- T9 request log is scoped: anonymous 404, gift token -> only that gift, no image ids ----------
   try {
     const anon = await req.get(`${URL}/api/log`);
@@ -292,6 +315,14 @@ async function scopedLog(req, tok) {
     check("T9 gift token -> only that gift's rows (count matches)", scoped.status() === 200 && onlyThis && sj.rows.length === hookInfo.log.length, `rows=${sj.rows.length} expected=${hookInfo.log.length}`);
     check("T9 admin header -> all gifts", !!adm && adm.status() === 200 && JSON.parse(admText).scope === "all" && new Set(JSON.parse(admText).rows.map((r) => r.gift_id)).size > 3);
     check("T9 no /img_/ in any log response", !anyImg);
+    // No secret link in any log row or API response: no resultUrl, no gift token.
+    const tokens = [globalThis.t1.giverTok, globalThis.t1.recipientTok, globalThis.t2c, globalThis.t2g?.g, globalThis.t2g?.r].filter(Boolean);
+    const logTexts = [JSON.stringify(sj), admText, ...["log-t1.json", "log-t2b.json", "log-t2c.json"].filter((f) => fs.existsSync(`${OUT}/${f}`)).map((f) => fs.readFileSync(`${OUT}/${f}`, "utf8"))];
+    const giftTexts = [await (await req.get(`${URL}/api/gifts/g/${giverTok}`)).text(), await (await req.get(`${URL}/api/gifts/r/${globalThis.t1.recipientTok}`)).text(), await (await req.get(`${URL}/api/gifts/r/${globalThis.t2c}`)).text()];
+    const urlRe = /mock\.clothsy\.invalid|clothsy[^"]*\/i\/|resultUrl|https?:\/\//i;
+    const tokenInLog = logTexts.some((t) => tokens.some((k) => t.includes(k)));
+    const urlInAny = [...logTexts, ...giftTexts].some((t) => urlRe.test(t));
+    check("T9 no result URL in any log row or gift response, no gift token in any log response", !tokenInLog && !urlInAny && JSON.parse(admText).rows.some((r) => r.path === "/result-download"), `tokenInLog=${tokenInLog} urlInAny=${urlInAny}`);
     const lp = await giverCtx.newPage();
     await lp.goto(`${URL}/log`);
     await lp.waitForSelector('[data-testid="log-denied"]');
