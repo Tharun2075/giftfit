@@ -1,4 +1,5 @@
 "use client";
+import { fetchRetry } from "./net";
 import { useState } from "react";
 import { usePoll } from "./usePoll";
 import { ProgressStrip } from "./ProgressStrip";
@@ -40,15 +41,17 @@ export function RecipientFlow({ token }: { token: string }) {
     setBusy(true);
     setMsg(null);
     try {
-      const r = await fetch(`/api/gifts/r/${token}/${path}`, {
+      const r = await fetchRetry(`/api/gifts/r/${token}/${path}`, {
         method: "POST",
         headers: json ? { "Content-Type": "application/json" } : undefined,
         body,
-      });
+      }, (w) => w && setMsg("Waking up, a few seconds..."));
       const j = await r.json();
       if (!r.ok) setMsg(j.error ?? "Something went wrong.");
       else setGift(j);
       if (!r.ok) await refresh();
+    } catch {
+      setMsg("Connection hiccup. Please tap again.");
     } finally {
       setBusy(false);
     }

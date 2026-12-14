@@ -140,7 +140,7 @@ Start the production build in mock mode with the test hooks on, then run the bro
 | T8 | Built with a sentinel key: 0 hits for the variable name or the value in `.next/static`, no `NEXT_PUBLIC_` anywhere | PASS (`CLOTHSY_API_KEY=clothsy_live_SENTINEL npx next build && grep -rl "CLOTHSY_API_KEY\|SENTINEL" .next/static` prints nothing) |
 | T9 | `/api/log` gives 404 for anonymous users, a wrong admin token or an unknown gift token. A gift token returns only that gift's rows. `x-admin-token` returns all gifts. No `img_`, no result URL and no gift token in any log response, and no result URL in any gift response. `/log` stays private without a token. | PASS |
 
-31/31 browser checks pass, plus T8, `tsc --noEmit` and `brand-check`.
+32/32 browser checks pass, plus T8, `tsc --noEmit` and `brand-check`.
 
 ## Limits
 

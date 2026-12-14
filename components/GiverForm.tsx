@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { GARMENTS } from "@/lib/garments";
+import { fetchRetry, WAKING } from "./net";
 
 export function GiverForm() {
   const router = useRouter();
@@ -17,12 +18,19 @@ export function GiverForm() {
     if (!picked.length) return setError("Pick at least one garment.");
     setBusy(true);
     setError(null);
-    const r = await fetch("/api/gifts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ garmentIds: picked, recipientName, giverName }) });
+    let r: Response;
+    try {
+      r = await fetchRetry("/api/gifts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ garmentIds: picked, recipientName, giverName }) }, (w) => w && setError(WAKING));
+    } catch {
+      setBusy(false);
+      return setError("We could not reach the server just now. Please try again.");
+    }
     const j = await r.json();
     if (!r.ok) {
       setBusy(false);
       return setError(j.error);
     }
+    setError(null);
     router.push(j.giverPath);
   }
   return (

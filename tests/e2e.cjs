@@ -298,6 +298,23 @@ async function scopedLog(req, tok) {
     check("T2g", false, String(e).slice(0, 300));
   }
 
+  // ---------- T10 cold start: first POST /api/gifts fails at network level, client retries calmly ----------
+  try {
+    const pg = await phoneCtx.newPage();
+    let n = 0;
+    await pg.route("**/api/gifts", (route) => (route.request().method() === "POST" && n++ < 2 ? route.abort("failed") : route.continue()));
+    const errs = [];
+    pg.on("pageerror", (e) => errs.push(String(e)));
+    await pg.goto(`${URL}/demo`);
+    await pg.click('[data-testid="demo-start"]');
+    const wake = await pg.waitForFunction(() => /Waking up/.test(document.body.innerText), null, { timeout: 5000 }).then(() => true, () => false);
+    const ok = await pg.waitForSelector("iframe", { state: "attached", timeout: 20000 }).then(() => true, () => false);
+    check("T10 transient network failure: calm 'waking up' text, retried, demo starts, no page error", wake && ok && n >= 3 && errs.length === 0, `posts=${n} wake=${wake} errs=${errs.length}`);
+    await pg.close();
+  } catch (e) {
+    check("T10", false, String(e).slice(0, 300));
+  }
+
   // ---------- T9 request log is scoped: anonymous 404, gift token -> only that gift, no image ids ----------
   try {
     const anon = await req.get(`${URL}/api/log`);

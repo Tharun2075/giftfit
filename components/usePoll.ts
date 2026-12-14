@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GiftView } from "./types";
+import { fetchRetry } from "./net";
 
 // Both phones poll the same gift. Fast while fitting, slower otherwise; stops when final.
 export function usePoll(kind: "g" | "r", token: string) {
@@ -9,14 +10,14 @@ export function usePoll(kind: "g" | "r", token: string) {
   const skew = useRef(0);
   const refresh = useCallback(async () => {
     try {
-      const r = await fetch(`/api/gifts/${kind}/${token}`, { cache: "no-store" });
+      const r = await fetchRetry(`/api/gifts/${kind}/${token}`, { cache: "no-store" });
       const j = await r.json();
       if (!r.ok) return setError(j.error ?? "This gift link is not valid.");
       skew.current = j.serverNow - Date.now();
       setGift(j);
       setError(null);
     } catch {
-      setError("Connection lost. Retrying...");
+      setError("Waking up, a few seconds...");
     }
   }, [kind, token]);
   useEffect(() => {

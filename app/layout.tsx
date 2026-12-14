@@ -41,7 +41,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
             <p>Try-on by Clothsy AI. Every result is AI-generated: fit, colour and drape may differ from the real garment.</p>
             <p>
               Your photo, your choice: withdraw consent or erase a result at any time from your gift page, or write to the
-              grievance and erasure contact at <span className="mono">privacy@giftfit.example</span> (placeholder until launch).
+              grievance and erasure contact at <span className="mono">info@thatched.ai</span>.
               Photos are never used for training by Giftfit.
             </p>
           </div>

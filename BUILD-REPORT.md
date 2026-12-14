@@ -64,7 +64,7 @@ Full output: test-results/e2e.out (gitignored, with screenshots t1-giver.png, t1
 - PITFALLS.md was written after the data layer, not before the build (the brief asked for before).
 - Retention: IDEA says "30 d shared look / 90 d adult review", but the Clothsy docs only say uploads are deleted within 35 days and results last 24 h. The app shows the docs' numbers. The docs say nothing about vendor training, so the app only promises "no training by Giftfit".
 - The Clothsy docs disagree on the poll limit (60/min per account vs 30/min per try-on). We poll at most once per 2.5 s per gift.
-- The grievance contact is a placeholder: privacy@giftfit.example.
+- The grievance contact is info@thatched.ai.
 
 ## Top 3 gaps against SCORE-SHEET
 1. Technological Implementation (9 needs a measured p50 under 40 s over 10 fittings): no live run yet. When the key lands, run 10 live fittings and put p50 on /log and in the README.
