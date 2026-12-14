@@ -1,0 +1,30 @@
+{
+  "name": "app",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test:e2e": "node tests/e2e.cjs",
+    "garments": "node scripts/make-garments.mjs"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.18.0",
+    "clothsy-ai": "^0.1.1",
+    "gsap": "^3.15.1",
+    "next": "16.5.1",
+    "playwright": "1.66",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "server-only": "^0.0.1",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "typescript": "^5"
+  }
+}

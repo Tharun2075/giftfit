@@ -1,0 +1,36 @@
+# PITFALLS - Giftfit (Clothsy try-on API + Next.js 16 on Vercel free tier)
+
+Researched 2026-12-14 from the vendor docs and platform docs. Each line: pitfall | source | how it shows up | how we avoid it | test.
+Note: written after the scaffold and data layer, before the UI and tests (order slip, logged in BUILD-REPORT).
+
+## Clothsy AI API
+
+| # | Pitfall | Source | Shows up as | Avoid | Test |
+|---|---|---|---|---|---|
+| C1 | Idempotency-Key is REQUIRED on POST /tryons (8-128 of `A-Za-z0-9_-`); a fresh key on retry starts and charges a second try-on | https://clothsyai.fabricvton.com/docs/api/endpoints/create-try-on | 400 MISSING_IDEMPOTENCY_KEY, or double charge | One key per gift attempt `gf-<giftId>-a<n>`, stored on the gift row before the call; SDK reuses it on its own retries; crash resume re-sends the same key | T2c |
+| C2 | `consent` must be literally `true`; it is our legal statement the person is an adult who agreed | create-try-on page; https://clothsyai.fabricvton.com/docs/api | 403 CONSENT_REQUIRED | Server refuses before any Clothsy call unless the gift row has consent_at + consent_adult=1 | T3 |
+| C3 | PERSON_PHOTO_REJECTED / IMAGE_REJECTED are 422 and must NOT be retried unchanged | https://clothsyai.fabricvton.com/docs/api/errors | Endless retry loop, wasted calls | Map to state `rejected` with the API's reason; recipient gets a retake prompt; retake uses a new key | T2b |
+| C4 | Retry only 429/500/502/503 (+network), honour Retry-After, back off 1/2/4 s | errors page "Retrying safely" | Burst of 429s, or giving up too early | Official SDK `maxRetries: 2` (it waits Retry-After); every attempt logged with its key | T2c |
+| C5 | A try-on can fail AFTER 202: poll returns HTTP 200 with `status: "failed"` | https://clothsyai.fabricvton.com/docs/api/endpoints/get-try-on | Treating 200 as success, blank result | Branch on `status`, not HTTP code; failed -> `rejected` with `message` | code path in lib/gifts.ts advance() |
+| C6 | Poll limit: 30/min per try-on (errors page) vs "60 a minute" per account (get-try-on page) - docs disagree | errors page vs get-try-on page | 429 when two phones both poll | Server polls Clothsy at most once per 2.5 s per gift, claimed by a conditional UPDATE; phones poll OUR route, not Clothsy | review |
+| C7 | Start limit 12 try-ons/min per account, shared with /tryons/sync | errors page "Rate limits" | 429 RATE_LIMITED in a judge burst | Retry with same key; credits note in README | T2c |
+| C8 | resultUrl is public to anyone with the URL and lives 24 h | get-try-on page | Leaking a result link; dead image next day | Never hand resultUrl to clients; server copies bytes, burns caption, serves via token route; result expires at 24 h | T2d |
+| C9 | XMP AI label is stripped by any re-encode/resize; no visible watermark is offered | https://clothsyai.fabricvton.com/docs/api/ai-label | Unlabelled AI image after our caption step | Burn visible caption + alt text, and write our own XMP (IPTC DigitalSourceType compositeWithTrainedAlgorithmicMedia) via sharp `withXmp` | T1 caption check; T4 later |
+| C10 | Images: JPEG/PNG only, <= 4 MB; URLs must be public HTTPS, default port, no redirects, < 12 s | create-try-on "Rules for image URLs"; https://clothsyai.fabricvton.com/docs/api/images | IMAGE_DOWNLOAD_FAILED on localhost garment URLs; 413 on phone photos | Upload both person and garment via POST /images (free, id valid 24 h, cached 23 h for garments); browser shrinks selfie to 1600 px JPEG | T1 |
+| C11 | Uploaded img_ ids can be up to 600 chars and expire after 24 h | images page "Limits" | Truncated ids; INVALID_IMAGE_ID next day | TEXT columns; garment id cache refreshes 1 h before expiry | review |
+| C12 | Uploaded photos are kept by Clothsy up to 35 days; their shopper privacy notice does not cover API use | images page "Privacy and deletion" | Wrong retention promise on our page | Recipient page says "deleted automatically within 35 days" (IDEA's "30 d / 90 d" lines are not in the Clothsy docs; see BUILD-REPORT gaps) | T3 retention lines |
+| C13 | Key must never reach a browser; NEXT_PUBLIC_ would inline it | https://clothsyai.fabricvton.com/docs/api/nextjs ; node_modules/next/dist/docs/app/guides/environment-variables.md | Key in client bundle = auto-fail | `import "server-only"` on every module that touches the SDK; no NEXT_PUBLIC_ var; SDK itself refuses to run in a browser | T8 |
+| C14 | Send `title` (<=120 chars) for better placement | create-try-on page | Worse fit | Garment title sent on every create | review |
+
+## Next.js 16 / Vercel free (Hobby)
+
+| # | Pitfall | Source | Shows up as | Avoid | Test |
+|---|---|---|---|---|---|
+| V1 | Vercel function filesystem is read-only except ephemeral /tmp; a SQLite file does not persist or share across instances | https://vercel.com/docs/functions/limitations | Gift state lost / two instances disagree | libSQL client: local `file:` SQLite in dev, Turso `libsql://` URL on Vercel (same SQL, same CAS) | deploy check (not run today) |
+| V2 | Request body limit 4.5 MB by default | https://vercel.com/docs/functions/limitations | 413 FUNCTION_PAYLOAD_TOO_LARGE on raw phone photos | Client-side resize to <= 1600 px JPEG before upload | T1 (fixture) |
+| V3 | Max duration on Hobby with Fluid compute: 300 s | https://vercel.com/docs/functions/limitations | Long sync waits | No long waits: create returns at once, progress is lazy polling on status reads; `maxDuration = 60` on the fit route | review |
+| V4 | `params` in route handlers and pages is a Promise in Next 15+ | node_modules/next/dist/docs/app/api-reference/file-conventions/route.md | Type errors / undefined params | `await ctx.params` everywhere | build |
+| V5 | create-next-app 16 enables `cacheComponents` by default | generated next.config.ts; node_modules/next/dist/docs/app/getting-started/caching.md | Stale or prerendered gift pages | Turned off: every gift page is live | build route table shows ƒ |
+| V6 | sharp and libsql are native; must not be bundled | node_modules/next/dist/docs/app/api-reference/config/next-config-js/serverExternalPackages.md | Build/runtime "cannot find module" | Listed in `serverExternalPackages` (already defaults) | build |
+| V7 | Background work after the response is not guaranteed on serverless | https://vercel.com/docs/functions/limitations | Fitting never finishes if polled in a detached promise | No background jobs: each status read may advance the gift (claim-then-poll) | T1 |
+| V8 | Cross-instance races on the same gift (two phones) | design | Two API calls / two charges | Compare-and-set on `version`; loser re-reads | T2a |

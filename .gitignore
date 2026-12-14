@@ -1,0 +1,10 @@
+node_modules
+.next
+out
+data/
+tests/fixtures/
+test-results/
+.env*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts

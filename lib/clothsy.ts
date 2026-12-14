@@ -1,0 +1,112 @@
+import "server-only";
+import { Clothsy, ClothsyError } from "clothsy-ai";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { one, run } from "./db";
+import { mockFetch, mockResultBytes } from "./mock-clothsy";
+import type { Garment } from "./garments";
+
+// Adapter around the official clothsy-ai SDK (MIT). The SDK builds the real request
+// shape, sends Idempotency-Key and retries 429/5xx with the SAME key. We hand it an
+// instrumented fetch so every HTTP attempt (retries included) lands in request_log,
+// and in mock mode that fetch is the in-process mock instead of the network.
+// The key is read from process.env on the server only and never logged.
+
+export type Mode = "mock" | "live";
+export function mode(): Mode {
+  return process.env.CLOTHSY_MODE === "live" ? "live" : "mock";
+}
+
+type Ctx = { giftId?: string };
+
+function loggingFetch(ctx: Ctx, base: typeof fetch): typeof fetch {
+  return (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+    const p = url.pathname.replace(/^.*\/api\/v1/, "");
+    const method = (init.method || "GET").toUpperCase();
+    const headers = new Headers(init.headers);
+    const key = headers.get("idempotency-key");
+    let consent: number | null = null;
+    let note: string | null = null;
+    if (method === "POST" && p === "/tryons" && typeof init.body === "string") {
+      try {
+        const b = JSON.parse(init.body);
+        consent = b.consent === true ? 1 : 0;
+        note = `title="${b.title ?? ""}" person=${String(b.personImageId ?? b.personImageUrl ?? "").slice(0, 16)}…`;
+      } catch {}
+    }
+    const prior = key
+      ? await one<{ n: number }>("SELECT COUNT(*) AS n FROM request_log WHERE idempotency_key=? AND path=?", [key, p])
+      : null;
+    const attempt = Number(prior?.n ?? 0) + 1;
+    const t0 = Date.now();
+    let res: Response;
+    try {
+      res = await base(input as string, init);
+    } catch (e) {
+      await run(
+        "INSERT INTO request_log(at,mode,gift_id,method,path,idempotency_key,attempt,status,code,ms,consent,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        [t0, mode(), ctx.giftId ?? null, method, p, key, attempt, null, "NETWORK_ERROR", Date.now() - t0, consent, String(e).slice(0, 200)],
+      );
+      throw e;
+    }
+    let code: string | null = null;
+    if (!res.ok) {
+      try {
+        code = (await res.clone().json()).code ?? null;
+      } catch {}
+    } else if (method === "GET" && p.startsWith("/tryons/")) {
+      try {
+        code = (await res.clone().json()).status ?? null; // pending | success | failed
+      } catch {}
+    }
+    const ra = res.headers.get("retry-after");
+    await run(
+      "INSERT INTO request_log(at,mode,gift_id,method,path,idempotency_key,attempt,status,code,ms,consent,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+      [t0, mode(), ctx.giftId ?? null, method, p, key, attempt, res.status, code, Date.now() - t0, consent, ra ? `${note ?? ""} retry-after=${ra}s`.trim() : note],
+    );
+    return res;
+  }) as typeof fetch;
+}
+
+export function client(ctx: Ctx = {}): Clothsy {
+  const m = mode();
+  return new Clothsy({
+    apiKey: m === "live" ? process.env.CLOTHSY_API_KEY : "mock_key_not_a_secret",
+    baseUrl: process.env.CLOTHSY_BASE_URL || undefined,
+    maxRetries: 2,
+    timeoutMs: 30_000,
+    fetch: loggingFetch(ctx, m === "live" ? (globalThis.fetch.bind(globalThis) as typeof fetch) : (mockFetch as typeof fetch)),
+  });
+}
+
+/** Garment images are uploaded once (free) and their img_ id reused for 23 h. */
+export async function garmentImageId(g: Garment, ctx: Ctx): Promise<string> {
+  const m = mode();
+  const hit = await one<{ image_id: string; expires_at: number }>(
+    "SELECT image_id, expires_at FROM garment_uploads WHERE garment_id=? AND mode=?",
+    [g.id, m],
+  );
+  if (hit && Number(hit.expires_at) > Date.now() + 60_000) return hit.image_id;
+  const bytes = await readFile(path.join(process.cwd(), "public", g.image));
+  const up = await client(ctx).images.upload(new Uint8Array(bytes), { contentType: "image/png", filename: `${g.id}.png` });
+  const exp = Date.parse(up.expiresAt) - 3600_000;
+  await run(
+    "INSERT INTO garment_uploads(garment_id,mode,image_id,expires_at) VALUES(?,?,?,?) ON CONFLICT(garment_id,mode) DO UPDATE SET image_id=excluded.image_id, expires_at=excluded.expires_at",
+    [g.id, m, up.id, exp],
+  );
+  return up.id;
+}
+
+/** Load the finished image from resultUrl (public, no key needed, valid 24 h). */
+export async function resultBytes(resultUrl: string): Promise<Buffer> {
+  if (mode() === "mock") return mockResultBytes(resultUrl);
+  const r = await fetch(resultUrl, { redirect: "follow" });
+  if (!r.ok) throw new Error(`result download failed: ${r.status}`);
+  return Buffer.from(await r.arrayBuffer());
+}
+
+export function errCode(e: unknown): { code: string; message: string; status?: number } {
+  if (e instanceof ClothsyError) return { code: String(e.code ?? "UNKNOWN"), message: e.message, status: e.status };
+  return { code: "UNKNOWN", message: e instanceof Error ? e.message : String(e) };
+}
