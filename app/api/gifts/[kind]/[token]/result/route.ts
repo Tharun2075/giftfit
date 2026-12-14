@@ -3,7 +3,7 @@ import { fail } from "@/lib/http";
 
 // Serves only the captioned try-on result. There is no route that returns the selfie:
 // Giftfit never stores it (it goes straight to Clothsy as an upload).
-export async function GET(_req: Request, ctx: { params: Promise<{ kind: string; token: string }> }) {
+export async function GET(req: Request, ctx: { params: Promise<{ kind: string; token: string }> }) {
   try {
     const { kind, token } = await ctx.params;
     if (kind !== "g" && kind !== "r") return new Response(null, { status: 404 });
@@ -11,7 +11,9 @@ export async function GET(_req: Request, ctx: { params: Promise<{ kind: string; 
     if (!g0) return new Response(null, { status: 404 });
     const g = await advance(g0);
     if (g.state === "expired") return Response.json({ error: "This fitting has expired.", code: "EXPIRED" }, { status: 410 });
-    const bytes = await resultJpeg(g);
+    const f = Number(new URL(req.url).searchParams.get("f") ?? "0");
+    if (!Number.isInteger(f) || f < 0 || f > 2) return new Response(null, { status: 404 });
+    const bytes = await resultJpeg(g, f);
     if (!bytes) return Response.json({ error: "No result yet.", code: "NOT_READY" }, { status: 404 });
     return new Response(new Uint8Array(bytes), {
       headers: {

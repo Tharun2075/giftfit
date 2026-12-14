@@ -3,7 +3,7 @@ import { Clothsy, ClothsyError } from "clothsy-ai";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { one, run } from "./db";
-import { mockFetch, mockResultBytes } from "./mock-clothsy";
+import { mockFetch } from "./mock-clothsy";
 import type { Garment } from "./garments";
 
 // Adapter around the official clothsy-ai SDK (MIT). The SDK builds the real request
@@ -32,7 +32,7 @@ function loggingFetch(ctx: Ctx, base: typeof fetch): typeof fetch {
       try {
         const b = JSON.parse(init.body);
         consent = b.consent === true ? 1 : 0;
-        note = `title="${b.title ?? ""}" person=${String(b.personImageId ?? b.personImageUrl ?? "").slice(0, 16)}…`;
+        note = `title="${String(b.title ?? "").slice(0, 120)}"`; // never image ids: the log is shown to users
       } catch {}
     }
     const prior = key
@@ -98,11 +98,17 @@ export async function garmentImageId(g: Garment, ctx: Ctx): Promise<string> {
   return up.id;
 }
 
-/** Load the finished image from resultUrl (public, no key needed, valid 24 h). */
-export async function resultBytes(resultUrl: string): Promise<Buffer> {
-  if (mode() === "mock") return mockResultBytes(resultUrl);
-  const r = await fetch(resultUrl, { redirect: "follow" });
-  if (!r.ok) throw new Error(`result download failed: ${r.status}`);
+/**
+ * Load the finished image from resultUrl (public, no key needed, valid 24 h).
+ * ONE path in both modes: the same logged fetch, so the download shows in /log and
+ * the mock's fault "RESULT_404" exercises exactly the code that runs live.
+ */
+export async function resultBytes(resultUrl: string, ctx: Ctx = {}): Promise<Buffer> {
+  const base = mode() === "live" ? (globalThis.fetch.bind(globalThis) as typeof fetch) : (mockFetch as typeof fetch);
+  const r = await loggingFetch(ctx, base)(resultUrl, { method: "GET", redirect: "follow" });
+  if (!r.ok) throw new Error(`result download failed: HTTP ${r.status}`);
+  const ct = r.headers.get("content-type") || "";
+  if (!/^image\/(jpeg|png|webp)/.test(ct)) throw new Error(`result download failed: content-type ${ct || "missing"}`);
   return Buffer.from(await r.arrayBuffer());
 }
 

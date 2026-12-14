@@ -5,16 +5,19 @@ import { GARMENTS } from "@/lib/garments";
 
 export function GiverForm() {
   const router = useRouter();
-  const [garmentId, setGarmentId] = useState(GARMENTS[1].id);
+  const [picked, setPicked] = useState<string[]>([]);
+  const toggle = (id: string) =>
+    setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= 3 ? p : [...p, id]));
   const [recipientName, setRecipientName] = useState("");
   const [giverName, setGiverName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (!picked.length) return setError("Pick at least one garment.");
     setBusy(true);
     setError(null);
-    const r = await fetch("/api/gifts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ garmentId, recipientName, giverName }) });
+    const r = await fetch("/api/gifts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ garmentIds: picked, recipientName, giverName }) });
     const j = await r.json();
     if (!r.ok) {
       setBusy(false);
@@ -24,10 +27,11 @@ export function GiverForm() {
   }
   return (
     <form onSubmit={submit} className="stack" data-testid="giver-form">
-      <h2>1. Pick something for them</h2>
+      <h2>1. Shortlist up to 3 pieces</h2>
+      <p className="counter" aria-live="polite" data-testid="counter">{picked.length} of 3 picked. They try all of them with one selfie and choose a favourite.</p>
       <div className="grid" role="group" aria-label="Garments">
         {GARMENTS.map((g) => (
-          <button type="button" key={g.id} className="garment" aria-pressed={g.id === garmentId} onClick={() => setGarmentId(g.id)} data-garment={g.id}>
+          <button type="button" key={g.id} className="garment" aria-pressed={picked.includes(g.id)} disabled={!picked.includes(g.id) && picked.length >= 3} onClick={() => toggle(g.id)} data-garment={g.id}>
             <img src={g.image} alt="" width={768} height={1024} />
             <div className="t">{g.title}</div>
             <div className="p">{g.price}</div>
@@ -47,7 +51,7 @@ export function GiverForm() {
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       <button className="btn block" disabled={busy} data-testid="make-link">{busy ? "Making the link..." : "Make the gift link"}</button>
-      <p className="note">You will never see their photo, only the try-on result, and only if they say yes.</p>
+      <p className="note">You will never see their photo, only the try-on results and their pick, and only if they say yes. Each piece is one try-on.</p>
     </form>
   );
 }

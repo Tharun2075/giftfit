@@ -9,7 +9,7 @@ export function DemoMode() {
   const [busy, setBusy] = useState(false);
   async function start() {
     setBusy(true);
-    const r = await fetch("/api/gifts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ garmentId: "kurta", recipientName: "Priya", giverName: "Tharun" }) });
+    const r = await fetch("/api/gifts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ garmentIds: ["kurta", "linen-shirt", "chore-jacket"], recipientName: "Priya", giverName: "Tharun" }) });
     const j = await r.json();
     setPaths({ g: j.giverPath, r: j.recipientPath });
     setBusy(false);
@@ -18,13 +18,14 @@ export function DemoMode() {
     return (
       <div className="stack narrow">
         <h1>Demo mode</h1>
-        <p className="hero-sub">You play both people: Tharun picked a kurta for Priya. Accept as Priya, add a photo, and watch the result land on Tharun&apos;s screen too.</p>
+        <p className="hero-sub">You play both people: Tharun shortlisted three pieces for Priya. Accept as Priya, add one photo, pick a favourite, and watch the results and the pick land on Tharun&apos;s screen.</p>
         <button className="btn block" onClick={start} disabled={busy} data-testid="demo-start">{busy ? "Setting up..." : "Start the demo"}</button>
         <p className="note">Use a photo of yourself (adults only). Under 60 seconds end to end.</p>
       </div>
     );
   return (
     <div>
+      <p className="note"><a href={`/log?token=${paths.g.split("/").pop()}`} target="_blank" rel="noopener">Request log for this gift</a></p>
       <div className="tabs" role="tablist">
         <button role="tab" aria-selected={tab === "r"} onClick={() => setTab("r")}>Priya&apos;s phone</button>
         <button role="tab" aria-selected={tab === "g"} onClick={() => setTab("g")}>Tharun&apos;s phone</button>

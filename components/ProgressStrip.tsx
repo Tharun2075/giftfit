@@ -2,9 +2,10 @@
 import { useEffect, useState } from "react";
 import type { GiftView } from "./types";
 
-const STEPS = ["Photo received", "Fitting the garment", "Settling the drape", "Adding the AI label"];
+const STEPS = ["Photo received", "Fitting the garments", "Settling the drape", "Adding the AI label"];
 
-// The masked wait: live seconds, a step strip and rotating garment facts.
+// The masked wait: live seconds, a step strip, one row per shortlisted garment
+// (fitting / ready / could not), and rotating garment facts.
 export function ProgressStrip({ gift, skew, who }: { gift: GiftView; skew: number; who: string }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -13,8 +14,10 @@ export function ProgressStrip({ gift, skew, who }: { gift: GiftView; skew: numbe
   }, []);
   const secs = gift.fitStartedAt ? Math.max(0, Math.floor((now + skew - gift.fitStartedAt) / 1000)) : 0;
   const step = secs < 3 ? 0 : secs < 12 ? 1 : secs < 22 ? 2 : 3;
-  const pct = Math.min(94, (secs / 30) * 100);
-  const g = gift.garment;
+  const ready = gift.fittings.filter((f) => f.state !== "fitting").length;
+  const total = gift.fittings.length || gift.shortlist.length;
+  const pct = Math.min(96, Math.max((secs / 30) * 100, (ready / total) * 100));
+  const g = gift.shortlist[Math.floor(secs / 8) % gift.shortlist.length];
   const facts = [`Fabric: ${g.fabric}`, `Fit: ${g.fit}`, `Care: ${g.care}`, `Sizes: ${g.sizes}`, `Price: ${g.price}`];
   const fact = facts[Math.floor(secs / 4) % facts.length];
   return (
@@ -31,12 +34,22 @@ export function ProgressStrip({ gift, skew, who }: { gift: GiftView; skew: numbe
           <span key={s} className={i < step ? "done" : i === step ? "on" : ""}>{i < step ? "✓ " : ""}{s}</span>
         ))}
       </div>
+      {total > 1 && (
+        <ul className="fitlist" data-testid="fitlist">
+          {gift.fittings.map((f) => (
+            <li key={f.idx} className={f.state}>
+              <span>{f.garment.title}</span>
+              <span className="mono">{f.state === "fitting" ? "fitting..." : f.state === "done" ? "✓ ready" : "could not"}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="facts">
         <img src={g.image} alt="" />
         <div>
           <div className="fact">{g.title}</div>
           <div className="note">{fact}</div>
-          <div className="note">Most fittings take 15 to 30 seconds.</div>
+          <div className="note">{total > 1 ? `${total} try-ons run side by side; ` : ""}most take 15 to 30 seconds.</div>
         </div>
       </div>
     </section>

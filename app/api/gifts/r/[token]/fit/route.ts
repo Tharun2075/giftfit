@@ -10,7 +10,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ token: string 
     const photo = form.get("photo");
     if (!(photo instanceof Blob)) return Response.json({ error: "Add a photo.", code: "PHOTO_REQUIRED" }, { status: 400 });
     const g = await startFit(token, new Uint8Array(await photo.arrayBuffer()), photo.type || "image/jpeg");
-    return Response.json(view(g, "r"));
+    return Response.json(await view(g, "r"));
   } catch (e) {
     return fail(e);
   }

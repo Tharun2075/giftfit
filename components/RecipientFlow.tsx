@@ -32,7 +32,9 @@ export function RecipientFlow({ token }: { token: string }) {
   const [msg, setMsg] = useState<string | null>(null);
   if (error && !gift) return <p className="alert" role="alert">{error}</p>;
   if (!gift) return <p className="muted">Opening your gift...</p>;
-  const g = gift.garment;
+  const n = gift.shortlist.length;
+  const done = gift.fittings.filter((f) => f.state === "done");
+  const missed = gift.fittings.filter((f) => f.state === "rejected");
 
   async function post(path: string, body?: BodyInit, json = true) {
     setBusy(true);
@@ -65,19 +67,23 @@ export function RecipientFlow({ token }: { token: string }) {
     <div className="stack" data-testid="recipient" data-state={gift.state}>
       {gift.state === "created" && (
         <div className="stack">
-          <h1 style={{ fontSize: "2.4rem" }}>{gift.giverName} picked something for you</h1>
-          <div className="card side">
-            <img src={g.image} alt={`Product photo: ${g.title}`} style={{ width: "100%", borderRadius: 8 }} />
-            <div>
-              <h2 style={{ fontSize: "1.3rem" }}>{g.title}</h2>
-              <p className="note">{g.fabric}. {g.fit}.</p>
-            </div>
+          <h1 style={{ fontSize: "2.4rem" }}>{gift.giverName} picked {n > 1 ? `${n} pieces` : "something"} for you</h1>
+          <div className={n > 1 ? "grid" : ""}>
+            {gift.shortlist.map((sg) => (
+              <div className="card side" key={sg.id} style={n > 1 ? { gridTemplateColumns: "1fr" } : undefined}>
+                <img src={sg.image} alt={`Product photo: ${sg.title}`} style={{ width: "100%", borderRadius: 8 }} />
+                <div>
+                  <h2 style={{ fontSize: "1.1rem" }}>{sg.title}</h2>
+                  <p className="note">{sg.fabric}. {sg.fit}.</p>
+                </div>
+              </div>
+            ))}
           </div>
           <div className="card stack">
-            <p>See it on you before {gift.giverName} buys it. You take one selfie; an AI makes a try-on preview that you and {gift.giverName} both see.</p>
+            <p>See {n > 1 ? "them" : "it"} on you before {gift.giverName} buys. You take one selfie; an AI makes a try-on preview{n > 1 ? " of each piece" : ""}. You pick a favourite, and {gift.giverName} sees the results and your pick.</p>
             <ul className="retention" data-testid="retention">{RETENTION.map((l) => <li key={l}>{l}</li>)}</ul>
             <button className="btn block" disabled={busy} onClick={() => post("consent", JSON.stringify({ consent: true, adult: true }))} data-testid="consent">
-              I am 18 or over and agree to try it on
+              I am 18 or over and agree to try {n > 1 ? "them" : "it"} on
             </button>
             <button className="btn quiet block" disabled={busy} onClick={() => post("decline")} data-testid="decline">No thanks</button>
             <p className="note">Saying no is fine: {gift.giverName} only sees that you passed. No photo is taken.</p>
@@ -112,14 +118,28 @@ export function RecipientFlow({ token }: { token: string }) {
         </div>
       )}
 
-      {gift.state === "fitting" && <ProgressStrip gift={gift} skew={skew.current} who="Trying it on you" />}
+      {gift.state === "fitting" && <ProgressStrip gift={gift} skew={skew.current} who={n > 1 ? `Trying ${n} pieces on you` : "Trying it on you"} />}
 
       {gift.state === "done" && (
         <div className="stack">
-          <h2>You in the {g.title.toLowerCase()}</h2>
-          <ResultReveal gift={gift} />
-          <p className="note">{gift.giverName} sees this same picture now. It is deleted after 24 hours.</p>
-          <button className="btn quiet" disabled={busy} onClick={() => post("erase")} data-testid="erase">Delete my result now</button>
+          <h2>{n > 1 ? "Which one is you?" : `You in the ${gift.shortlist[0].title.toLowerCase()}`}</h2>
+          <p className="note" data-testid="pick-status">
+            {typeof gift.pick === "number" ? `You picked the ${gift.fittings.find((f) => f.idx === gift.pick)?.garment.title.toLowerCase()}. ${gift.giverName} can see it.` : gift.pick === "none" ? `You passed on these. ${gift.giverName} sees that none felt right.` : `Tap your favourite. ${gift.giverName} sees these pictures and your pick.`}
+          </p>
+          <div className="results">
+            {done.map((f, i) => (
+              <div key={f.idx} className={`pickcard${gift.pick === f.idx ? " picked" : ""}`}>
+                <ResultReveal fit={f} recipientName={gift.recipientName} delay={i * 0.12} />
+                <button className={gift.pick === f.idx ? "btn block" : "btn secondary block"} disabled={busy} aria-pressed={gift.pick === f.idx} onClick={() => post("pick", JSON.stringify({ pick: f.idx }))} data-testid={`pick-${f.idx}`}>
+                  {gift.pick === f.idx ? "Your pick" : "This one"}
+                </button>
+              </div>
+            ))}
+          </div>
+          {missed.map((f) => <p key={f.idx} className="note" data-testid="missed">The {f.garment.title.toLowerCase()} could not be tried on: {f.rejectReason} No credit was used for it.</p>)}
+          <button className="btn quiet" disabled={busy} onClick={() => post("pick", JSON.stringify({ pick: "none" }))} data-testid="pick-none">None of these</button>
+          <p className="note">The pictures are deleted after 24 hours.</p>
+          <button className="btn quiet" disabled={busy} onClick={() => post("erase")} data-testid="erase">Delete my results now</button>
         </div>
       )}
 

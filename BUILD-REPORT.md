@@ -1,4 +1,16 @@
-# BUILD REPORT - Giftfit v0.1 (2026-12-14)
+# BUILD REPORT - Giftfit v0.2 (round 2, 2026-12-14)
+
+STATUS: 29/29 browser checks pass on the production build (mock adapter), plus T8, tsc and brand-check. Not deployed, nothing outbound, no git remote.
+Round 2 changes:
+- Judge cut (MEDIUM) fixed: /api/log is per gift (`?token=` giver or recipient token, no gift_id column); the all-gifts view needs header x-admin-token == LOG_ADMIN_TOKEN (16+ chars, timingSafeEqual) and is off (404) when unset. The log note no longer carries image ids (lib/clothsy.ts). Test T9.
+- Judge cut (LOW) fixed: the result download goes through loggingFetch in both modes (mock answers https://mock.clothsy.invalid/i/<id>). A failed download ends the fitting as rejected (RESULT_DOWNLOAD_FAILED) with needs_review set, so nothing stays stuck. Test T2f (fault RESULT_404).
+- Shortlist: the giver picks 1-3 garments. One consent and one selfie upload, then one fittings row per garment (own CAS version, own key gf-<gift>-a<attempt>-g<idx>), with the creates run in parallel (Promise.all; the SDK retries 429 on the same key). The gift settles when every fitting has settled: at least one done means done, all rejected means a retake. The recipient picks one or "none" (CAS on the done gift); the giver sees only the results and the pick. Tests T1 (3 garments + pick), T2a (3 garments, double tap), T2e (one GARMENT_REJECTED, two done, 2 charges).
+- Mock fix: the fault queue pop is now a compare-and-set, so parallel creates take one fault each (it had handed the same fault to all 3).
+- README rewritten for judges (sequence diagram, real log excerpts, T1-T9 table, Limits). The `<!-- STAT -->` slot is left for the chair. Screenshots are in docs/, taken by the e2e run from the production build.
+- Schema changed (gifts lost the per-try columns; new fittings table): delete data/ before running.
+- Sandbox: sbx browse still cannot reach the host (round 1 note below), so the tests ran in own-browser htf-build over CDP, which was stopped afterwards.
+
+# Round 1 notes - Giftfit v0.1 (2026-12-14)
 
 STATUS: working end to end on localhost with the MOCK Clothsy adapter. 19/19 automated checks pass. Not deployed, nothing sent outbound, no git remote.
 Kind: SELL (contest entry). Code: this folder, git repo with no remote.

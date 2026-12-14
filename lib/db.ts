@@ -7,13 +7,14 @@ import { mkdirSync } from "node:fs";
 // Every gift state change is a compare-and-set on the `version` column.
 
 const SCHEMA = [
+  // One gift = one recipient, one consent, one selfie, a shortlist of 1-3 garments.
   `CREATE TABLE IF NOT EXISTS gifts (
     id TEXT PRIMARY KEY,
     giver_token TEXT UNIQUE NOT NULL,
     recipient_token TEXT UNIQUE NOT NULL,
     giver_name TEXT NOT NULL,
     recipient_name TEXT NOT NULL,
-    garment_id TEXT NOT NULL,
+    shortlist TEXT NOT NULL,
     state TEXT NOT NULL,
     version INTEGER NOT NULL DEFAULT 0,
     attempt INTEGER NOT NULL DEFAULT 0,
@@ -21,9 +22,28 @@ const SCHEMA = [
     consent_adult INTEGER,
     consent_device TEXT,
     person_image_id TEXT,
-    job_id TEXT,
-    idempotency_key TEXT,
     fit_started_at INTEGER,
+    reject_code TEXT,
+    reject_reason TEXT,
+    fit_seconds REAL,
+    pick TEXT,
+    needs_review TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  )`,
+  // One fitting = one Clothsy try-on (one garment, one Idempotency-Key, at most one credit).
+  `CREATE TABLE IF NOT EXISTS fittings (
+    id TEXT PRIMARY KEY,
+    gift_id TEXT NOT NULL,
+    attempt INTEGER NOT NULL,
+    idx INTEGER NOT NULL,
+    garment_id TEXT NOT NULL,
+    state TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 0,
+    idempotency_key TEXT UNIQUE NOT NULL,
+    job_id TEXT,
+    started_at INTEGER NOT NULL,
     last_poll_at INTEGER,
     reject_code TEXT,
     reject_reason TEXT,
@@ -31,9 +51,7 @@ const SCHEMA = [
     result_alt TEXT,
     fit_seconds REAL,
     needs_review TEXT,
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL
+    UNIQUE (gift_id, attempt, idx)
   )`,
   `CREATE TABLE IF NOT EXISTS request_log (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,

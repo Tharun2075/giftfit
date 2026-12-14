@@ -25,7 +25,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           </Link>
           <nav className="nav">
             <Link href="/demo">Demo mode</Link>
-            <Link href="/log">Request log</Link>
           </nav>
         </header>
         {children}

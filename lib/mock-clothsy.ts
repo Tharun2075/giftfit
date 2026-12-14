@@ -12,6 +12,10 @@ import { one, run } from "./db";
 //
 // Fault injection (tests only): mock_config key "create_faults" holds a JSON array of
 // codes consumed one per POST /tryons, e.g. ["RATE_LIMITED","RATE_LIMITED"].
+// "result_faults" works the same for result downloads: ["RESULT_404"] makes the next
+// GET of a resultUrl answer 404, as an expired or missing result would.
+
+export const MOCK_RESULT_HOST = "mock.clothsy.invalid";
 
 const ID_KEY_RE = /^[A-Za-z0-9_-]{8,128}$/;
 const MAX_BYTES = 4 * 1024 * 1024;
@@ -46,14 +50,18 @@ async function getConfig(k: string): Promise<string | null> {
 export async function setConfig(k: string, v: string) {
   await run("INSERT INTO mock_config(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", [k, v]);
 }
-async function popFault(): Promise<string | null> {
-  const raw = await getConfig("create_faults");
-  if (!raw) return null;
-  const q: string[] = JSON.parse(raw);
-  if (!q.length) return null;
-  const next = q.shift()!;
-  await setConfig("create_faults", JSON.stringify(q));
-  return next;
+async function popFault(k = "create_faults"): Promise<string | null> {
+  // CAS on the stored text so parallel creates (shortlist) each take exactly one fault.
+  for (let i = 0; i < 20; i++) {
+    const raw = await getConfig(k);
+    if (!raw) return null;
+    const q: string[] = JSON.parse(raw);
+    if (!q.length) return null;
+    const next = q.shift()!;
+    const r = await run("UPDATE mock_config SET v=? WHERE k=? AND v=?", [JSON.stringify(q), k, raw]);
+    if (Number(r.rowsAffected) === 1) return next;
+  }
+  return null;
 }
 export async function mockCredits(): Promise<number> {
   return Number((await getConfig("credits")) ?? "100");
@@ -72,6 +80,19 @@ export async function mockFetch(input: string | URL | Request, init: RequestInit
   const path = url.pathname.replace(/^.*\/api\/v1/, "");
   const method = (init.method || "GET").toUpperCase();
   const headers = new Headers(init.headers);
+
+  // resultUrl download: public URL, no auth header (like the real CDN link).
+  if (url.hostname === MOCK_RESULT_HOST) {
+    if (method !== "GET") return err("NOT_FOUND");
+    if ((await popFault("result_faults")) === "RESULT_404") return Response.json({ error: "Not found", code: "NOT_FOUND" }, { status: 404 });
+    try {
+      const bytes = await mockResultBytes(url.pathname.split("/").pop()!);
+      return new Response(new Uint8Array(bytes), { status: 200, headers: { "Content-Type": "image/jpeg" } });
+    } catch {
+      return Response.json({ error: "Not found", code: "NOT_FOUND" }, { status: 404 });
+    }
+  }
+
   const auth = headers.get("authorization") || "";
   if (!/^Bearer \S{8,}$/.test(auth)) return err("INVALID_API_KEY");
 
@@ -133,7 +154,7 @@ export async function mockFetch(input: string | URL | Request, init: RequestInit
     return Response.json({
       id: job.id,
       status: job.status,
-      resultUrl: job.status === "success" ? `https://mock.clothsy.invalid/i/${job.id}` : null,
+      resultUrl: job.status === "success" ? `https://${MOCK_RESULT_HOST}/i/${job.id}` : null,
       ...(job.status === "failed" ? { message: job.message } : {}),
     });
   }
@@ -142,9 +163,8 @@ export async function mockFetch(input: string | URL | Request, init: RequestInit
   return err("NOT_FOUND");
 }
 
-/** Mock of loading resultUrl: a crude composite (garment over the person photo), clearly marked MOCK. */
-export async function mockResultBytes(resultUrl: string): Promise<Buffer> {
-  const id = resultUrl.split("/").pop()!;
+/** The mock CDN's picture: a crude composite (garment over the person photo), clearly marked MOCK. */
+async function mockResultBytes(id: string): Promise<Buffer> {
   const job = await one<{ person_image_id: string; garment_image_id: string }>(
     "SELECT person_image_id, garment_image_id FROM mock_jobs WHERE id=?",
     [id],
