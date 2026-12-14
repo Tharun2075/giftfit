@@ -42,8 +42,8 @@ Note: written after the scaffold and data layer, before the UI and tests (order 
 
 ## Public demo host: Render free web service (chosen 2026-12-14)
 
-Why Render: a real Node server (API routes, sharp and libsql native binaries work unchanged), account and API key already held, free plan with no card. Cloudflare was ruled out (no Workers+Pages deploy token in the keychain, and sharp does not run on Workers); Vercel + Turso needs two new logins.
-Sources: R1=https://render.com/docs/free  R2=https://render.com/docs/web-services  R3=https://render.com/docs/node-version  R4=https://api-docs.render.com/reference/create-service  (full list: ~/.workflow/scratch/contests/paypal-ai-hackathon/build/PITFALLS-RENDER.md)
+Why Render: a real Node server (API routes, sharp and libsql native binaries work unchanged), account and API key already held, free plan with no card. Cloudflare was ruled out (no Workers+Pages deploy token on our account, and sharp does not run on Workers); Vercel + Turso needs two new logins.
+Sources: R1=https://render.com/docs/free  R2=https://render.com/docs/web-services  R3=https://render.com/docs/node-version  R4=https://api-docs.render.com/reference/create-service
 
 | # | Pitfall | Source | Shows up as | Avoid | Test |
 |---|---|---|---|---|---|
