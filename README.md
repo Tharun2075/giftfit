@@ -1,5 +1,7 @@
 # Giftfit
 
+**Live demo: https://giftfit-27k1.onrender.com** (mock try-on mode; open `/demo` to play both phones on one screen). Free hosting: the first visit after 15 idle minutes takes about a minute to wake, and demo gifts reset when the server sleeps.
+
 **Giftfit is a gifting app built on the Clothsy AI virtual try-on API** (HackTheFashion Global'26, track: Try-On Commerce). The giver shortlists up to three pieces and sends a link. The recipient says yes on their own phone (18+), takes one selfie, and Clothsy AI tries every piece on them. They tap a favourite, and the giver sees the try-ons and the pick before paying. The gift moment moves from "I hope it fits" to "they already chose it". The giver never sees the selfie.
 
 Over a third of holiday gift recipients (35%) return or exchange a gift; 51% of those returns are clothing and accessories, and wrong size or fit is the top reason ([CivicScience, Jan 2026](https://civicscience.com/over-one-third-of-holiday-gift-receivers-plan-to-return-or-exchange-at-least-one-gift-this-year/)).
@@ -69,7 +71,7 @@ A gift costs **1 to 3 Clothsy try-ons** (one per shortlisted piece). Rejected ph
 
 ## Real request log (from the e2e run, `CLOTHSY_MODE=mock`)
 
-Each gift has its own log page at `/log?token=<gift token>` (screenshot: docs/request-log.png). The excerpts below are pasted from that log for three test gifts. The log stores no image ids, no photos and no result links (the download is logged as `/result-download`).
+Each gift has its own log page at `/log?token=<gift token>` ([screenshot](docs/request-log.png)). The excerpts below are pasted from that log for three test gifts. The log stores no image ids, no photos and no result links (the download is logged as `/result-download`).
 
 T1: three pieces, one selfie upload, three parallel try-ons, each with `consent: true` and its own key:
 

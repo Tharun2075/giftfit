@@ -9,7 +9,7 @@ export function DemoMode() {
   const [busy, setBusy] = useState(false);
   async function start() {
     setBusy(true);
-    const r = await fetch("/api/gifts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ garmentIds: ["kurta", "linen-shirt", "chore-jacket"], recipientName: "Priya", giverName: "Tharun" }) });
+    const r = await fetch("/api/gifts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ garmentIds: ["printed-tunic", "white-mandarin-shirt", "burgundy-wrap-top"], recipientName: "Priya", giverName: "Tharun" }) });
     const j = await r.json();
     setPaths({ g: j.giverPath, r: j.recipientPath });
     setBusy(false);
