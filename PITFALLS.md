@@ -39,3 +39,21 @@ Note: written after the scaffold and data layer, before the UI and tests (order 
 | R2-3 | resultUrl download can fail (expired or 404) after the job succeeded | code judge r1 | Gift stuck in fitting | Download goes through the logged fetch; failure means rejected + needs_review | T2f |
 | R2-4 | The resultUrl is a bearer link: logging it (or an error string holding it) leaks the picture | security review r2 | Anyone with log access opens the result | Log a fixed path; scrub URLs from every stored error text | T9 |
 | R2-5 | A slow result can land after the gift was erased or expired | security review r2 | Deleted picture comes back | Fitting writes gated on gift state; close = one transaction (CAS + reject open fittings + wipe) | T2g |
+
+## Public demo host: Render free web service (chosen 2026-12-14)
+
+Why Render: a real Node server (API routes, sharp and libsql native binaries work unchanged), account and API key already held, free plan with no card. Cloudflare was ruled out (no Workers+Pages deploy token in the keychain, and sharp does not run on Workers); Vercel + Turso needs two new logins.
+Sources: R1=https://render.com/docs/free  R2=https://render.com/docs/web-services  R3=https://render.com/docs/node-version  R4=https://api-docs.render.com/reference/create-service  (full list: ~/.workflow/scratch/contests/paypal-ai-hackathon/build/PITFALLS-RENDER.md)
+
+| # | Pitfall | Source | Shows up as | Avoid | Test |
+|---|---|---|---|---|---|
+| D1 | API create without `"plan":"free"` makes a PAID instance | R4 | Bill / card prompt | Always send plan free, read back `serviceDetails.plan == "free"`, delete at once otherwise | deploy script check |
+| D2 | Disk is ephemeral: restart, redeploy and the 15-min sleep wipe `data/giftfit.db` | R1 | Old gift links answer "not found" after a sleep | Accepted for a mock demo: schema is created on first use; README says demo gifts reset. Durable state = Turso `DATABASE_URL` later | canary flow on a fresh instance |
+| D3 | Free service sleeps after 15 min idle; first hit takes ~1 min | R1 | Judge sees Render's waking page | README note; warm the URL before judging | open URL cold |
+| D4 | 512 MB RAM: Next 16 build or runtime can run out of memory | R1 | "Ran out of memory" build/instance restart | Build with `NODE_OPTIONS=--max-old-space-size=460`; mock renders are small | deploy log |
+| D5 | Must listen on 0.0.0.0:$PORT; never pass the public hostname to `next start` | R2 | "No open ports detected" | `next start` reads `PORT` itself | deploy log |
+| D6 | Node version drifts if not pinned | R3 | Build differences vs local | `.node-version` = 24.22.1 and env `NODE_VERSION` | deploy log |
+| D7 | Native binaries (sharp, libsql) must match linux-x64 | lockfile | "Cannot find module @img/sharp-linux-x64" | Lockfile already lists `@img/sharp-linux-x64` and `@libsql/linux-x64-gnu`; build runs `npm ci` on Linux | canary result image renders |
+| D8 | Test hooks or a live key on the public site | own rule | Fault injection open to strangers / key spend | Env has only CLOTHSY_MODE=mock, LOG_ADMIN_TOKEN, NODE_VERSION; GIFTFIT_TEST_HOOKS and CLOTHSY_API_KEY unset; `/api/test` must answer refused | curl /api/test after deploy |
+| D9 | Public-repo deploy has no auto-deploy | R2 | Push does not update the site | `autoDeployTrigger: "off"`; redeploy with POST /v1/services/{id}/deploys | - |
+| D10 | Render terminates TLS; client IP only in X-Forwarded-For | R2 | Any per-IP limit sees one proxy IP | App has no per-IP limits today; do not add one keyed on the socket IP | review |
