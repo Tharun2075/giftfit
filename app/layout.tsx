@@ -30,6 +30,14 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         {children}
         <footer>
           <div className="wrap stack">
+            <p>
+              Garment photos (Pexels licence): <a href="https://www.pexels.com/photo/oriental-dress-on-cloth-hanger-19895963/">Marcelo Verfe</a>,{" "}
+              <a href="https://www.pexels.com/photo/shirt-on-hanger-on-branch-22441278/">dayong tien</a>,{" "}
+              <a href="https://www.pexels.com/photo/t-shirt-hanging-on-branch-18186107/">dayong tien</a>,{" "}
+              <a href="https://www.pexels.com/photo/gray-shirt-lying-on-white-block-13094187/">Fahmi Garna</a>,{" "}
+              <a href="https://www.pexels.com/photo/modern-black-leather-jacket-on-white-background-6044143/">Skylar Kang</a>,{" "}
+              <a href="https://www.pexels.com/photo/red-t-shirt-on-gray-background-19895960/">Marcelo Verfe</a>, all via Pexels.
+            </p>
             <p>Try-on by Clothsy AI. Every result is AI-generated: fit, colour and drape may differ from the real garment.</p>
             <p>
               Your photo, your choice: withdraw consent or erase a result at any time from your gift page, or write to the

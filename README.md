@@ -150,7 +150,7 @@ Start the production build in mock mode with the test hooks on, then run the bro
 - **Every result says it is AI:** a burned-in caption ("AI try-on - fit, colour and drape may differ"), alt text, and an XMP `compositeWithTrainedAlgorithmicMedia` label. Giftfit never claims an exact fit.
 - **No biometric inference:** no body measurements, no emotion or attribute guesses, and no clinical or adaptive-garment claims.
 - **The key stays on the server:** every SDK module imports `server-only`, and T8 proves the key is not in the client bundle.
-- **Garment images are placeholders** (flat SVG-style drawings, see ASSETS.md). Real product photos are being chosen.
+- **Garment images** are 6 real Pexels-licence photos (credits in ASSETS.md and the footer).
 - **Not deployed** (localhost only). "Wrap it" has no store behind it.
 
 ## Run locally (mock adapter, no key needed)

@@ -95,7 +95,7 @@ export async function garmentImageId(g: Garment, ctx: Ctx): Promise<string> {
   );
   if (hit && Number(hit.expires_at) > Date.now() + 60_000) return hit.image_id;
   const bytes = await readFile(path.join(process.cwd(), "public", g.image));
-  const up = await client(ctx).images.upload(new Uint8Array(bytes), { contentType: "image/png", filename: `${g.id}.png` });
+  const up = await client(ctx).images.upload(new Uint8Array(bytes), { contentType: "image/jpeg", filename: `${g.id}.jpg` });
   const exp = Date.parse(up.expiresAt) - 3600_000;
   await run(
     "INSERT INTO garment_uploads(garment_id,mode,image_id,expires_at) VALUES(?,?,?,?) ON CONFLICT(garment_id,mode) DO UPDATE SET image_id=excluded.image_id, expires_at=excluded.expires_at",

@@ -6,8 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test:e2e": "node tests/e2e.cjs",
-    "garments": "node scripts/make-garments.mjs"
+    "test:e2e": "node tests/e2e.cjs"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",

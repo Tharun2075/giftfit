@@ -6,7 +6,7 @@ const { chromium } = require("playwright");
 const fs = require("fs");
 const sharp = require("sharp");
 const ADMIN = process.env.ADMIN || "";
-const SHORT = ["kurta", "linen-shirt", "wrap-dress"];
+const SHORT = ["printed-tunic", "white-mandarin-shirt", "burgundy-wrap-top"];
 
 const URL = (process.env.URL || "http://127.0.0.1:3000").replace(/\/$/, "");
 const OUT = process.env.OUT || "test-results";
@@ -36,7 +36,7 @@ async function hook(req, body) {
   const r = await req.post(`${URL}/api/test`, { data: body });
   return r.json();
 }
-async function newGift(req, name = "Priya", garmentIds = ["kurta"]) {
+async function newGift(req, name = "Priya", garmentIds = ["printed-tunic"]) {
   const r = await req.post(`${URL}/api/gifts`, { data: { garmentIds, recipientName: name, giverName: "Tharun" } });
   const j = await r.json();
   return { g: j.giverPath.split("/").pop(), r: j.recipientPath.split("/").pop(), ...j };
@@ -79,7 +79,7 @@ async function scopedLog(req, tok) {
     await giver.fill("#rn", "Priya");
     await giver.fill("#gn", "Tharun");
     for (const id of SHORT) await giver.click(`[data-garment="${id}"]`);
-    const fourthDisabled = await giver.locator('[data-garment="trench"]').isDisabled();
+    const fourthDisabled = await giver.locator('[data-garment="leather-jacket"]').isDisabled();
     await giver.screenshot({ path: `${OUT}/docs-giver.png`, fullPage: true });
     await giver.click('[data-testid="make-link"]');
     await giver.waitForURL(/\/g\//);
