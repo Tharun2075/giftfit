@@ -39,6 +39,13 @@ async function makeFixture(page) {
   return Buffer.from(dataUrl.split(",")[1], "base64");
 }
 
+// Drawn person with a face the stand-in can find (r = half the face width, turn = tilt in degrees). Not a real person.
+const drawPerson = (w, h, cx, cy, r, turn = 0) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs><filter id="b"><feGaussianBlur stdDeviation="${r * 0.03}"/></filter></defs><rect width="${w}" height="${h}" fill="#5B6B7A"/><g filter="url(#b)" transform="translate(${cx} ${cy}) rotate(${turn}) scale(${r / 100})">
+  <rect x="-230" y="190" width="460" height="1200" rx="80" fill="#6B6560"/><rect x="-45" y="90" width="90" height="120" fill="#6B6560"/><ellipse cy="-25" rx="112" ry="140" fill="#16120F"/>
+  <ellipse rx="96" ry="130" fill="#FAF6F1"/><ellipse rx="96" ry="130" fill="#6B6560" fill-opacity=".25"/><path d="M-96 -60 Q0 -110 96 -60 L90 -140 L-90 -140Z" fill="#16120F"/>
+  <g fill="#6B6560" fill-opacity=".6"><ellipse cx="-42" cy="-20" rx="30" ry="20"/><ellipse cx="42" cy="-20" rx="30" ry="20"/><ellipse cy="32" rx="22" ry="9"/></g>
+  <g fill="#16120F"><rect x="-66" y="-42" width="46" height="11" rx="5"/><rect x="20" y="-42" width="46" height="11" rx="5"/><ellipse cx="-42" cy="-16" rx="19" ry="10"/><ellipse cx="42" cy="-16" rx="19" ry="10"/><rect x="-32" y="62" width="64" height="12" rx="6"/></g></g></svg>`)).jpeg({ quality: 95 }).toBuffer();
+
 async function hook(req, body) {
   const r = await req.post(`${URL}/api/test`, { data: body });
   return r.json();
@@ -70,6 +77,7 @@ async function uploadPhoto(page, fixture) {
   const giver = await giverCtx.newPage();
   await giver.goto(URL + "/", { waitUntil: "domcontentloaded" });
   const fixture = await makeFixture(giver);
+  const person = await drawPerson(900, 1200, 450, 330, 100);
   await hook(req, { op: "faults", faults: [] });
 
   
@@ -97,7 +105,7 @@ async function scopedLog(req, tok) {
     const retention = await phone.locator('[data-testid="retention"]').innerText();
     await phone.click('[data-testid="consent"]');
     await phone.waitForSelector('[data-testid="upload"]', { state: "attached" });
-    await uploadPhoto(phone, fixture);
+    await uploadPhoto(phone, person);
     await phone.waitForSelector('[data-testid="progress"]', { timeout: 15000 }).then(async () => {
       await phone.waitForTimeout(2200);
       await phone.screenshot({ path: `${OUT}/docs-recipient-wait.png`, fullPage: false });
@@ -156,8 +164,9 @@ async function scopedLog(req, tok) {
     check("T1 one selfie upload, 3 charges, 3 logged result downloads", info.log.filter((l) => l.path === "/images").length === 4 && info.charged === 3 && downloads(info).length === 3 && downloads(info).every((d) => d.status === 200), `uploads(person+3 garments)=${info.log.filter((l) => l.path === "/images").length} charged=${info.charged} downloads=${downloads(info).map((d) => d.status).join(",")}`);
     check("T1 recipient pick shows on giver screen", pickedCard === 1 && /pick/.test(pickTxt), pickTxt);
     check("T1 result is JPEG with our XMP label for a sample picture (no AI claim)", img.headers()["content-type"] === "image/jpeg" && xmp);
+    check("T1 the saved picture's file name says sample picture, not AI try-on", img.headers()["content-disposition"] === 'inline; filename="giftfit-sample-picture.jpg"', img.headers()["content-disposition"]);
     check("T1 retention lines shown before consent, mock wording (held by our stand-in, 10 minutes, not sent to Clothsy)", /not sent to Clothsy AI/.test(retention) && /within 10 minutes/.test(retention) && !/35 days|does not store/.test(retention) && /24 hours/.test(retention) && /training/.test(retention));
-    globalThis.t1 = { giverTok, recipientTok: recipientLink.split("/r/")[1], src, id: info.id };
+    globalThis.t1 = { giverTok, recipientTok: recipientLink.split("/r/")[1], src, id: info.id, bytes };
   } catch (e) {
     check("T1 thin path", false, String(e).slice(0, 300));
   }
@@ -185,7 +194,7 @@ async function scopedLog(req, tok) {
     }
     const cols = (await hook(req, { op: "selfie-bytes-in-our-tables" })).columns;
     check("T3 giver JSON has no selfie fields/ids", !leaks);
-    check("T3 giver result is not the selfie bytes", Buffer.compare(res, fixture) !== 0);
+    check("T3 giver result is not the selfie bytes", Buffer.compare(res, person) !== 0);
     check("T3 no giver URL serves an image other than the results", !probes.includes("IMAGE!"), probes.join(" "));
     check("T3 no selfie column in gifts/fittings (only captioned result_jpeg)", !cols.some((c) => /selfie|photo_bytes|person_bytes/.test(c)) && cols.includes("person_image_id"), cols.filter((c) => /image|jpeg/.test(c)).join(","));
   } catch (e) {
@@ -488,12 +497,6 @@ async function scopedLog(req, tok) {
   }
 
   // ---------- T13 mock picture: a flat, opaque sticker below the chin, nothing else changed ----------
-  // Drawn person with a face the stand-in can find (r = half the face width). Not a real person.
-  const drawPerson = (w, h, cx, cy, r) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs><filter id="b"><feGaussianBlur stdDeviation="${r * 0.03}"/></filter></defs><rect width="${w}" height="${h}" fill="#5B6B7A"/><g filter="url(#b)" transform="translate(${cx} ${cy}) scale(${r / 100})">
-    <rect x="-230" y="190" width="460" height="1200" rx="80" fill="#6B6560"/><rect x="-45" y="90" width="90" height="120" fill="#6B6560"/><ellipse cy="-25" rx="112" ry="140" fill="#16120F"/>
-    <ellipse rx="96" ry="130" fill="#FAF6F1"/><ellipse rx="96" ry="130" fill="#6B6560" fill-opacity=".25"/><path d="M-96 -60 Q0 -110 96 -60 L90 -140 L-90 -140Z" fill="#16120F"/>
-    <g fill="#6B6560" fill-opacity=".6"><ellipse cx="-42" cy="-20" rx="30" ry="20"/><ellipse cx="42" cy="-20" rx="30" ry="20"/><ellipse cy="32" rx="22" ry="9"/></g>
-    <g fill="#16120F"><rect x="-66" y="-42" width="46" height="11" rx="5"/><rect x="20" y="-42" width="46" height="11" rx="5"/><ellipse cx="-42" cy="-16" rx="19" ry="10"/><ellipse cx="42" cy="-16" rx="19" ry="10"/><rect x="-32" y="62" width="64" height="12" rx="6"/></g></g></svg>`)).jpeg({ quality: 95 }).toBuffer();
   const EDGE = 9; // lib/sticker.ts
   /** Reads the finished picture only: finds the white cut line, then compares inside and outside it with the sources. */
   async function readSticker(jpg, photo, chin, garmentFile) {
@@ -558,6 +561,31 @@ async function scopedLog(req, tok) {
     const bad = Object.keys(parts).filter((k) => !parts[k]);
     return { ok: W === 768 && H === 1024 && !bad.length, s: `${bad.length ? `BAD ${bad}: ` : ""}shape ${(shape * 100).toFixed(1)}% inside ${inside.toFixed(1)} edge white ${((100 * white) / tried).toFixed(1)}% (beyond it ${((100 * far) / farTried).toFixed(1)}%) changed outside ${changed} px, ${Math.round(y0 - chinY)} px below chin, letters ${letters} px` };
   }
+  /** The layout for a photo with no findable face: the whole photo, smaller, and the sticker fully outside it. Reads the finished picture only. */
+  async function readBeside(jpg, photo) {
+    const { data, info } = await sharp(jpg).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const W = info.width, at = (x, y) => (y * W + x) * 3, caption = info.height - Math.round(W * 0.11);
+    const box = (hit) => { // where at least 12 pixels of a row or column match
+      const cols = new Array(W).fill(0), rows = new Array(caption).fill(0);
+      for (let y = 0; y < caption - 2; y++) for (let x = 0; x < W; x++) { const i = at(x, y); if (hit(data[i], data[i + 1], data[i + 2], i)) { cols[x]++; rows[y]++; } }
+      const f = (a) => [a.findIndex((n) => n >= 12), a.findLastIndex((n) => n >= 12)];
+      const [l, r] = f(cols), [t, b] = f(rows);
+      return { l, r, t, b, w: r - l + 1, h: b - t + 1 };
+    };
+    const ph = box((r, g, b) => Math.abs(r - 91) + Math.abs(g - 107) + Math.abs(b - 122) < 40); // the drawn background, up to every edge
+    const white = (i) => Math.min(data[i], data[i + 1], data[i + 2]) >= 249;
+    const st = box((r, g, b, i) => white(i) && white(i + 9) && white(i + 9 * W)); // the white edge, 9 px wide; a 1 px JPEG halo does not count
+    if (ph.l < 0 || st.l < 0 || ph.w < 40 || ph.h < 40) return { ok: false, s: "photo or sticker not found" };
+    const meta = await sharp(photo).metadata();
+    const small = await sharp(photo).resize(ph.w, ph.h, { fit: "fill" }).removeAlpha().raw().toBuffer();
+    // Every pixel of the photo, the face included, against the photo at that size (3 px of resampling at the border left out).
+    let changed = 0;
+    for (let y = 3; y < ph.h - 3; y++) for (let x = 3; x < ph.w - 3; x++) { const i = at(ph.l + x, ph.t + y), j = (y * ph.w + x) * 3; if ((Math.abs(data[i] - small[j]) + Math.abs(data[i + 1] - small[j + 1]) + Math.abs(data[i + 2] - small[j + 2])) / 3 > 24) changed++; }
+    const gap = Math.max(st.l - ph.r, st.t - ph.b);
+    const parts = { whole: Math.abs(ph.w - (ph.h * meta.width) / meta.height) < 3, unchanged: changed < 20, apart: gap > 8, onPage: Math.min(ph.l, ph.t, st.l, st.t) > 8 && Math.max(ph.r, st.r) < W - 8 && Math.max(ph.b, st.b) < caption - 4, sticker: st.w > 120 && st.h > 60 };
+    const bad = Object.keys(parts).filter((k) => !parts[k]);
+    return { ok: !bad.length, box: ph, scale: ph.w / meta.width, s: `${bad.length ? `BAD ${bad}: ` : ""}photo ${ph.w}x${ph.h}, ${changed} px changed, sticker ${st.w}x${st.h}, ${gap} px away` };
+  }
   async function sampleOf(ids, photo, noCutout) {
     const gft = await newGift(req, "Arjun", ids);
     await act(gft.r, "consent", { consent: true, adult: true });
@@ -578,6 +606,10 @@ async function scopedLog(req, tok) {
     const [[g, jpg]] = await sampleOf(["white-mandarin-shirt"], standing, true);
     const card = await readSticker(jpg, standing, 460, pub + g.image);
     check("T13 a garment without a cut-out becomes a photo card in the same place", card.ok, card.s);
+    const hidden = { "tilted 45": await drawPerson(900, 1200, 450, 420, 120, 45), "face at the bottom edge": await drawPerson(900, 1200, 450, 1090, 130), "tilted 90": await drawPerson(900, 1200, 450, 420, 120, 90), "upside down": await drawPerson(900, 1200, 450, 700, 130, 180), "500x4000": await drawPerson(500, 4000, 250, 2600, 90), "wide, tilted 45": await drawPerson(1600, 900, 800, 400, 100, 45) };
+    const seen = [];
+    for (const [name, photo] of Object.entries(hidden)) { const [[, pic]] = await sampleOf(["white-mandarin-shirt"], photo); fs.writeFileSync(`${OUT}/t13-${name.replace(/\W+/g, "-")}.jpg`, pic); seen.push({ name, ...(await readBeside(pic, photo)) }); }
+    check("T13 a face the finder misses is never covered: whole photo, no pixel of it changed, sticker fully outside it", seen.length === 6 && seen.every((x) => x.ok), seen.map((x) => `${x.name}: ${x.s}`).join(" | "));
   } catch (e) {
     check("T13", false, String(e).slice(0, 300));
   }
@@ -589,7 +621,9 @@ async function scopedLog(req, tok) {
     try {
       const gft = await newGift(req, "Arjun", SHORT);
       const p = await ctx.newPage();
-      await p.addInitScript(() => { const o = window.scrollTo.bind(window); window.__how = []; window.scrollTo = (a) => { window.__how.push(a.behavior); o(a); }; });
+      await p.addInitScript(() => { const o = window.scrollTo.bind(window); window.__how = []; window.scrollTo = (a) => { window.__how.push(a.behavior); o(a); };
+        // The first frames of each new step: is its heading above the screen, so the page shows its end?
+        window.__off = []; let was = null, frames = 0, first = 0; const look = () => { const el = document.querySelector("[data-testid=recipient]"), h = document.querySelector("[data-step]"); if (el && h) { if (el.dataset.state !== was) { was = el.dataset.state; frames = 0; } const b = h.getBoundingClientRect(); if (frames++ < 12 && first++ > 12 && b.top < 0) window.__off.push(`${was} frame ${frames} top ${Math.round(b.top)}`); } requestAnimationFrame(look); }; requestAnimationFrame(look); });
       await p.goto(`${URL}/r/${gft.r}`);
       await p.locator('[data-testid="consent"]').scrollIntoViewIfNeeded();
       const seen = [];
@@ -607,6 +641,8 @@ async function scopedLog(req, tok) {
       if (motion === "reduce") check("T14 mock wait screen: no seconds, no speed claim, no AI wording", !/\d+ ?s\b|second|\bAI\b|Fitting the garments/i.test(wait) && /Making 3 sample pictures/.test(wait), wait.replace(/\s+/g, " ").slice(0, 160));
       if (motion === "reduce") {
         const gap = await p.evaluate(() => Math.round(document.querySelector(".facts").getBoundingClientRect().top - document.querySelector(".fitlist li:last-child").getBoundingClientRect().bottom));
+        const lines = await p.evaluate(() => { const m = document.querySelector(".fitlist .mono"), t = m.textContent, h = () => m.getBoundingClientRect().height, one = h(); m.textContent = "✓ ready"; const ready = h(); m.textContent = t; return [one, ready]; });
+        check("T14 '✓ ready' stays on one line on a phone", lines[0] === lines[1], `heights ${lines}`);
         check("T14 the last wait row does not touch the line below it", gap >= 10, `gap ${gap} px`);
         // Every state the strip passes through: chips and bar must agree with the rows, one piece at a time.
         const states = [];
@@ -623,6 +659,8 @@ async function scopedLog(req, tok) {
       await p.click('[data-testid="erase"]');
       await at("expired");
       const how = await p.evaluate(() => window.__how); // before the next page load clears it
+      const off = await p.evaluate(() => window.__off);
+      check(`T14 the page never jumps past the new heading to the footer (motion: ${motion})`, seen.length === 4 && !off.length, off.slice(0, 5).join(", "));
       const cut = seen.filter((x) => x.header > 0 && x.y > 0);
       check(`T14 each step stops on a clean edge: site header whole or out of view (motion: ${motion})`, seen.length === 4 && !cut.length, seen.map((x) => `scroll ${x.y}, header ends ${x.header}`).join(" | "));
       if (motion === "reduce") {
@@ -659,23 +697,31 @@ async function scopedLog(req, tok) {
     const draw = (w, h, cx, cy, rad) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#5B6B7A"/><circle cx="${cx}" cy="${cy}" r="${rad}" fill="#9B1C1C"/></svg>`)).jpeg({ quality: 95 }).toBuffer();
     // Head close to the top edge, as in a phone photo; drawn shapes, not a person.
     const cases = { tall: await draw(900, 1950, 450, 110, 90), wide: await draw(1600, 900, 800, 130, 110), "wide, head at the side": await draw(1600, 900, 1450, 130, 110), "turned by EXIF": await sharp(await draw(900, 1950, 450, 110, 90)).rotate(-90).withMetadata({ orientation: 6 }).jpeg({ quality: 95 }).toBuffer() };
-    const want = { tall: [768 / 900, 90], wide: [768 / 1600, 110], "wide, head at the side": [768 / 1600, 110], "turned by EXIF": [768 / 900, 90] };
+    const want = { tall: 90, wide: 110, "wide, head at the side": 110, "turned by EXIF": 90 };
     const out = [];
     for (const [name, photo] of Object.entries(cases)) {
       const gft = await newGift(req, "Arjun", ["white-mandarin-shirt"]);
       await act(gft.r, "consent", { consent: true, adult: true });
       await req.post(`${URL}/api/gifts/r/${gft.r}/fit`, { multipart: { photo: { name: "me.jpg", mimeType: "image/jpeg", buffer: photo } }, timeout: 60000 });
       const fin = await waitState(req, "r", gft.r, ["done", "rejected"]);
-      const { data, info } = await sharp(await (await req.get(URL + fin.fittings[0].result.src)).body()).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      const jpg = await (await req.get(URL + fin.fittings[0].result.src)).body();
+      // No face in these drawings: the whole photo is on the page, smaller, with nothing over it.
+      const whole = await readBeside(jpg, await sharp(photo).autoOrient().toBuffer());
+      const { data, info } = await sharp(jpg).removeAlpha().raw().toBuffer({ resolveWithObject: true });
       let x0 = 1e9, x1 = -1, y0 = 1e9, y1 = -1;
-      for (let y = 0; y < 290; y++) for (let x = 0; x < info.width; x++) { const i = (y * info.width + x) * 3; if (data[i] > 120 && data[i + 1] < 90 && data[i + 2] < 90) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } }
-      const d = 2 * want[name][0] * want[name][1];
-      const i = (930 * info.width + 740) * 3; // below a wide photo: padding
-      const pad = [data[i], data[i + 1], data[i + 2]];
-      const padOk = !name.startsWith("wide") || Math.max(...pad.map((v, k) => Math.abs(v - [250, 246, 241][k]))) < 6;
-      out.push({ name, ok: y0 > 0 && x0 > 0 && x1 < info.width - 1 && Math.abs(x1 - x0 - d) < 6 && Math.abs(y1 - y0 - d) < 6 && padOk, s: `${name} head ${x1 - x0}x${y1 - y0} expected ${d.toFixed(0)}` });
+      for (let y = 0; y < 930; y++) for (let x = 0; x < info.width; x++) { const i = (y * info.width + x) * 3; if (data[i] > 120 && data[i + 1] < 90 && data[i + 2] < 90) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } }
+      const d = 2 * whole.scale * want[name];
+      out.push({ name, ok: whole.ok && x0 > whole.box.l && x1 < whole.box.r && y0 > whole.box.t && Math.abs(x1 - x0 - d) < 6 && Math.abs(y1 - y0 - d) < 6, s: `${name} head ${x1 - x0}x${y1 - y0} expected ${d.toFixed(0)}, ${whole.s}` });
     }
-    check("T14 mock picture keeps the whole head, not stretched (tall, wide, off-centre, rotated photos)", out.length === 4 && out.every((o) => o.ok), out.map((o) => o.s).join(" | "));
+    // The same with a face that is found: the photo keeps its top edge at full width, the sticker below the chin.
+    const tallP = await drawPerson(900, 1950, 450, 190, 100), wideP = await drawPerson(1600, 1000, 1000, 330, 200);
+    const turned = await sharp(tallP).rotate(-90).withMetadata({ orientation: 6 }).jpeg({ quality: 95 }).toBuffer();
+    for (const [name, photo, upright, chin] of [["tall with a face", tallP, tallP, 320], ["wide with a face", wideP, wideP, 590], ["turned by EXIF with a face", turned, tallP, 320]]) {
+      const [[g, jpg]] = await sampleOf(["white-mandarin-shirt"], photo);
+      const r = await readSticker(jpg, upright, chin, path.join(__dirname, `../public/cutouts/${g.id}.webp`));
+      out.push({ name, ok: r.ok, s: `${name}: ${r.s}` });
+    }
+    check("T14 mock picture keeps the whole head, not stretched (tall, wide, off-centre, rotated photos)", out.length === 7 && out.every((o) => o.ok), out.map((o) => o.s).join(" | "));
   } catch (e) {
     check("T14 framing", false, String(e).slice(0, 300));
   }
@@ -737,6 +783,21 @@ async function scopedLog(req, tok) {
       footMock.push(/made by our stand-in, not by Clothsy AI/.test(h) && !/Try-on by Clothsy AI|AI try-on by|Every result is AI-generated/.test(h));
     }
     check("T12 footer, page description and log text follow the mode on every page (same build, both modes)", foot.length === 4 && foot.every(Boolean) && footMock.length === 4 && footMock.every(Boolean), `live=${foot} mock=${footMock}`);
+    // A finished picture keeps the file name of the mode that made it, whatever mode the server is in now.
+    const names = [];
+    const aiPic = await sharp({ create: { width: 64, height: 64, channels: 3, background: "#FAF6F1" } }).jpeg().withXmp('<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" Iptc4xmpExt:DigitalSourceType="http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia"/></rdf:RDF></x:xmpmeta>').toBuffer();
+    for (const pic of [aiPic, globalThis.t1.bytes]) {
+      const done = await (await req.post(`${B}/api/gifts`, { data: { garmentIds: ["printed-tunic"], recipientName: "Arjun", giverName: "Maya" } })).json();
+      const tok = done.recipientPath.split("/").pop();
+      const c = createClient({ url: `file:${file}` });
+      const id = (await c.execute({ sql: "SELECT id FROM gifts WHERE recipient_token=?", args: [tok] })).rows[0].id;
+      await c.execute({ sql: "UPDATE gifts SET state='done', attempt=1 WHERE id=?", args: [id] });
+      await c.execute({ sql: "INSERT INTO fittings(id,gift_id,attempt,idx,garment_id,state,version,idempotency_key,started_at,result_jpeg) VALUES(?,?,1,0,'printed-tunic','done',1,?,1,?)", args: [`${id}-a1-g0`, id, `gf-${id}-a1-g0`, pic] });
+      c.close();
+      const got = await req.get(`${B}/api/gifts/r/${tok}/result?f=0`);
+      names.push(`${got.status()} ${got.headers()["content-disposition"]}`);
+    }
+    check("T12 file name of a saved picture: AI try-on for a live picture, sample picture for a mock one", names[0] === '200 inline; filename="giftfit-ai-try-on.jpg"' && names[1] === '200 inline; filename="giftfit-sample-picture.jpg"', names.join(" | "));
     const card = await p.locator('[data-testid="recipient"]').innerText();
     await p.waitForTimeout(500);
     const all = (await Promise.all(served)).join("\n") + (await p.content());
