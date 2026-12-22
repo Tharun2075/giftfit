@@ -39,6 +39,8 @@ Note: written after the scaffold and data layer, before the UI and tests (order 
 | R2-3 | resultUrl download can fail (expired or 404) after the job succeeded | code judge r1 | Gift stuck in fitting | Download goes through the logged fetch; failure means rejected + needs_review | T2f |
 | R2-4 | The resultUrl is a bearer link: logging it (or an error string holding it) leaks the picture | security review r2 | Anyone with log access opens the result | Log a fixed path; scrub URLs from every stored error text | T9 |
 | R2-5 | A slow result can land after the gift was erased or expired | security review r2 | Deleted picture comes back | Fitting writes gated on gift state; close = one transaction (CAS + reject open fittings + wipe) | T2g |
+| R3-1 | A close stops our writes, not our requests: work already waiting on a slow upload, or inside the SDK's own retry wait, carries on | code judge r3 | Declined or erased during the upload, and the paid try-ons still start with `consent: true` | `giftClosed` in `lib/clothsy.ts` checks the gift right before every POST /tryons and every selfie upload leaves, SDK retries included; `startFit` stops when the image id was not saved | T16 |
+| R3-2 | The docs and SDK 0.1.1 we checked have no call to delete an upload or cancel a try-on | images page; node_modules/clothsy-ai/dist/client.d.ts | A selfie that arrives after a close stays at Clothsy until its automatic deletion | Drop the image id and never use it; README says so; no invented DELETE call | T16 (id not stored) |
 
 ## Public demo host: Render free web service (chosen 2026-12-14)
 

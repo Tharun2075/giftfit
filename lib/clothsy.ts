@@ -18,7 +18,28 @@ export function mode(): Mode {
 }
 
 // garment: this upload is one of our product pictures, not a person's photo.
-type Ctx = { giftId?: string; garment?: boolean };
+// attempt: the gift's attempt this selfie belongs to.
+type Ctx = { giftId?: string; garment?: boolean; attempt?: number };
+
+/** May this piece's try-on be started now? Only while its gift and the piece are still open. */
+export async function mayStart(idempotencyKey: string): Promise<boolean> {
+  return !!(await one(
+    "SELECT 1 FROM fittings f JOIN gifts g ON g.id=f.gift_id AND g.attempt=f.attempt WHERE f.idempotency_key=? AND f.state='fitting' AND g.state='fitting' AND g.expires_at>?",
+    [idempotencyKey, Date.now()],
+  ));
+}
+
+/**
+ * The gate every request passes right before it leaves, the SDK's own retries included: once a
+ * gift is closed (declined, erased, expired), no try-on is started and no selfie is sent for it.
+ */
+async function giftClosed(ctx: Ctx, method: string, p: string, key: string | null): Promise<boolean> {
+  if (method !== "POST") return false;
+  if (p.startsWith("/tryons")) return !(await mayStart(key ?? ""));
+  if (p === "/images" && !ctx.garment)
+    return !(await one("SELECT 1 FROM gifts WHERE id=? AND attempt=? AND state='fitting' AND expires_at>?", [ctx.giftId ?? "", ctx.attempt ?? -1, Date.now()]));
+  return false;
+}
 
 /** Strip any URL from free text (error strings can carry the secret resultUrl). */
 export function scrubUrls(t: string): string {
@@ -46,6 +67,8 @@ function loggingFetch(ctx: Ctx, base: typeof fetch, logPath?: string): typeof fe
       ? await one<{ n: number }>("SELECT COUNT(*) AS n FROM request_log WHERE idempotency_key=? AND path=?", [key, p])
       : null;
     const attempt = Number(prior?.n ?? 0) + 1;
+    // Not sent, so not logged. 409 is a status the SDK does not retry.
+    if (await giftClosed(ctx, method, p, key)) return Response.json({ error: "This gift is closed.", code: "GIFT_CLOSED" }, { status: 409 });
     const t0 = Date.now();
     let res: Response;
     try {

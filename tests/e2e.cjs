@@ -1,13 +1,14 @@
 // Giftfit end-to-end tests T1, T2a-d, T3 against a running server (mock adapter).
 // Run: URL=http://host:port ADMIN=<LOG_ADMIN_TOKEN> node tests/e2e.cjs   (CDP_URL=http://... to attach to a running Chrome)
 // Needs the server started with GIFTFIT_TEST_HOOKS=1, CLOTHSY_MODE=mock and LOG_ADMIN_TOKEN=<same as ADMIN>.
-// Covers T1 (3-garment shortlist, two phones), T2a-g, T3, T9-T15. T8 is a build grep (see README).
-// T11-T12 read the database files, so run this on the same machine as the server. T12 starts its own live-mode server.
+// Covers T1 (3-garment shortlist, two phones), T2a-g, T3, T9-T16. T8 is a build grep (see README).
+// T11-T12 read the database files, so run this on the same machine as the server. T12 and T16 start their own live-mode servers; T16 also starts a fake Clothsy, so no real one is called.
 const { chromium } = require("playwright");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const net = require("net");
+const http = require("http");
 const { spawn } = require("child_process");
 const { createClient } = require("@libsql/client");
 const sharp = require("sharp");
@@ -908,6 +909,108 @@ async function scopedLog(req, tok) {
   } finally {
     if (srv) { srv.kill(); await new Promise((r) => (srv.exitCode !== null || srv.signalCode ? r() : srv.once("exit", r))); }
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+
+  // ---------- T16 live mode: a gift closed while something is slow never starts a paid try-on ----------
+  // A live-mode server talks to a fake Clothsy on this machine, which can hold or refuse any kind of call.
+  const tmp16 = fs.mkdtempSync(path.join(os.tmpdir(), "giftfit-t16-"));
+  const vendor = { calls: [], hold: "", refuse: "", refusals: 0, waiting: [] };
+  let srv16, fake;
+  try {
+    const pic = await sharp({ create: { width: 64, height: 64, channels: 3, background: "#FAF6F1" } }).jpeg().toBuffer();
+    fake = http.createServer((q, s) => {
+      const parts = [];
+      q.on("data", (d) => parts.push(d));
+      q.on("end", async () => {
+        const kind = q.method === "GET" ? "get" : q.url.endsWith("/tryons") ? "job" : Buffer.concat(parts).includes('filename="me.jpg"') ? "selfie" : "garment";
+        vendor.calls.push({ kind, key: q.headers["idempotency-key"] });
+        const json = (status, body, h = {}) => { s.writeHead(status, { "Content-Type": "application/json", ...h }); s.end(JSON.stringify(body)); };
+        if (vendor.refuse === kind && vendor.refusals-- > 0) return json(429, { error: "Slow down.", code: "RATE_LIMITED" }, { "Retry-After": "3" });
+        if (vendor.hold === kind) await new Promise((r) => vendor.waiting.push(r));
+        const n = vendor.calls.length;
+        if (kind === "job") return json(202, { id: `job-${n}`, status: "pending", pollUrl: `/api/v1/tryons/job-${n}` });
+        if (kind !== "get") return json(201, { id: `img_fake_${kind}_${n}`, expiresAt: new Date(Date.now() + 864e5).toISOString() });
+        if (q.url.endsWith("/pic")) { s.writeHead(200, { "Content-Type": "image/jpeg" }); return s.end(pic); }
+        json(200, { id: q.url.split("/").pop(), status: "success", resultUrl: `http://127.0.0.1:${fake.address().port}/pic` });
+      });
+    });
+    await new Promise((r) => fake.listen(0, "127.0.0.1", r));
+    const port = await new Promise((r) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
+    const file = path.join(tmp16, "live.db");
+    srv16 = spawn(process.execPath, [path.join(__dirname, "../node_modules/next/dist/bin/next"), "start", "-H", "127.0.0.1", "-p", String(port)], {
+      cwd: path.join(__dirname, ".."), stdio: "ignore",
+      env: { ...process.env, CLOTHSY_MODE: "live", CLOTHSY_API_KEY: "clothsy_live_SENTINEL_T16", CLOTHSY_BASE_URL: `http://127.0.0.1:${fake.address().port}/api/v1`, DATABASE_URL: `file:${file}`, DATABASE_AUTH_TOKEN: "", GIFTFIT_TEST_HOOKS: "0" },
+    });
+    const B = `http://127.0.0.1:${port}`;
+    for (let i = 0; i < 60; i++) { if (await req.get(B + "/").then((r) => r.ok(), () => false)) break; await sleep(500); }
+    const sql = async (q, args = []) => { const c = createClient({ url: `file:${file}`, timeout: 5000 }); try { return (await c.execute({ sql: q, args })).rows; } finally { c.close(); } };
+    const until = async (what, ok) => { for (let i = 0; i < 400; i++) { if (ok()) return; await sleep(50); } throw new Error(`waited 20 s for ${what}`); };
+    const seen = (kind, from = 0) => vendor.calls.slice(from).filter((c) => c.kind === kind).length;
+    const post = async (tok, a, opt = {}) => (await req.post(`${B}/api/gifts/r/${tok}/${a}`, { timeout: 60000, ...opt })).json();
+    // A consented gift of three pieces. `crashed`: the server stopped after the selfie upload, before any try-on.
+    async function start({ hold = "", refuse = "", refusals = 0, crashed = false } = {}) {
+      await sql("DELETE FROM garment_uploads"); // so each case uploads its garments again
+      Object.assign(vendor, { calls: [], hold, refuse, refusals, waiting: [] });
+      const made = await (await req.post(`${B}/api/gifts`, { data: { garmentIds: SHORT, recipientName: "Lata", giverName: "Maya" } })).json();
+      const tok = made.recipientPath.split("/").pop();
+      await post(tok, "consent", { data: { consent: true, adult: true } });
+      const id = (await sql("SELECT id FROM gifts WHERE recipient_token=?", [tok]))[0].id;
+      if (!crashed) return { tok, id, busy: post(tok, "fit", { multipart: { photo: { name: "me.jpg", mimeType: "image/jpeg", buffer: marked } } }) };
+      const at = Date.now() - 20000; // past the 15 s after which a status read resumes it
+      for (const [i, gm] of SHORT.entries()) await sql("INSERT INTO fittings(id,gift_id,attempt,idx,garment_id,state,version,idempotency_key,started_at) VALUES(?,?,1,?,?,'fitting',0,?,?)", [`${id}-a1-g${i}`, id, i, gm, `gf-${id}-a1-g${i}`, at]);
+      await sql("UPDATE gifts SET state='fitting', attempt=1, person_image_id='img_fake_before', fit_started_at=? WHERE id=?", [at, id]);
+      return { tok, id, busy: req.get(`${B}/api/gifts/r/${tok}`, { timeout: 60000 }).then((r) => r.json()) };
+    }
+    const cases = [
+      ["a slow selfie upload", { hold: "selfie" }, "selfie", 1],
+      ["a slow garment upload", { hold: "garment" }, "garment", 3],
+      ["the wait before a try-on is retried", { refuse: "job", refusals: 9 }, "job", 3],
+      ["the wait before the selfie upload is retried", { refuse: "selfie", refusals: 9 }, "selfie", 1],
+      ["a slow garment upload after a server restart", { hold: "garment", crashed: true }, "garment", 3],
+    ];
+    for (const [name, opt, kind, n] of cases) for (const how of ["decline", "erase"]) {
+      const label = `T16 ${how} during ${name}: no POST /tryons and no selfie sent after it, nothing stored`;
+      try {
+        const x = await start(opt);
+        x.busy.catch(() => {});
+        await until(`${n} ${kind} call(s)`, () => seen(kind) >= n);
+        const closed = await post(x.tok, how);
+        const mark = vendor.calls.length;
+        vendor.hold = vendor.refuse = ""; // from here the vendor says yes to everything
+        vendor.waiting.forEach((r) => r());
+        const answer = await x.busy; // the request that was still working has finished, retries included
+        await sleep(300);
+        const jobs = seen("job", mark), selfies = seen("selfie", mark);
+        const want = how === "erase" ? "expired" : "declined";
+        const g = (await sql("SELECT state, person_image_id FROM gifts WHERE id=?", [x.id]))[0];
+        const left = (await sql("SELECT COUNT(*) AS n FROM fittings WHERE gift_id=? AND (state='fitting' OR job_id IS NOT NULL OR result_jpeg IS NOT NULL OR result_alt IS NOT NULL)", [x.id]))[0].n;
+        const bytes = ["", "-wal", "-journal"].some((s) => fs.existsSync(file + s) && fs.readFileSync(file + s).includes(MARK));
+        const stored = Number(left) + (g.person_image_id ? 1 : 0) + (bytes ? 1 : 0);
+        check(label, jobs === 0 && selfies === 0 && stored === 0 && closed.state === want && answer.state === want && g.state === want, `after the close: tryons=${jobs} selfies=${selfies} stored=${stored} state=${g.state}`);
+      } catch (e) {
+        vendor.hold = vendor.refuse = "";
+        vendor.waiting.forEach((r) => r());
+        check(label, false, String(e).slice(0, 300));
+      }
+    }
+    // The same vendor and the same faults with nobody closing the gift: everything still goes through.
+    const out = [];
+    for (const opt of [{ refuse: "job", refusals: 3 }, { refuse: "selfie", refusals: 1 }, { crashed: true }]) {
+      const x = await start(opt);
+      await x.busy;
+      let st;
+      for (let i = 0; i < 30; i++) { st = await (await req.get(`${B}/api/gifts/r/${x.tok}`)).json(); if (st.state !== "fitting") break; await sleep(1000); }
+      const jobs = vendor.calls.filter((c) => c.kind === "job");
+      out.push({ ok: st.state === "done" && st.fittings.filter((f) => f.result).length === 3 && new Set(jobs.map((c) => c.key)).size === 3 && jobs.length === (opt.refuse === "job" ? 6 : 3), s: `${st.state} tryons=${jobs.length}` });
+    }
+    check("T16 a gift left open still gets its 3 try-ons after a retried try-on, a retried selfie and a restart", out.length === 3 && out.every((o) => o.ok), out.map((o) => o.s).join(" | "));
+  } catch (e) {
+    check("T16", false, String(e).slice(0, 300));
+  } finally {
+    vendor.waiting.forEach((r) => r());
+    if (srv16) { srv16.kill(); await new Promise((r) => (srv16.exitCode !== null || srv16.signalCode ? r() : srv16.once("exit", r))); }
+    if (fake) { fake.closeAllConnections(); fake.close(); }
+    fs.rmSync(tmp16, { recursive: true, force: true });
   }
 
   // ---------- T2d poll after expiry -> "this fitting has expired", no bytes ----------

@@ -2,7 +2,7 @@ import "server-only";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { InValue } from "@libsql/client";
 import { all, db, one, run } from "./db";
-import { client, errCode, garmentImageId, mode, resultBytes, scrubUrls } from "./clothsy";
+import { client, errCode, garmentImageId, mayStart, mode, resultBytes, scrubUrls } from "./clothsy";
 import { burnCaption } from "./caption";
 import { COPY } from "./mode-copy";
 import { garmentById, type Garment } from "./garments";
@@ -344,12 +344,15 @@ export async function startFit(t: string, photo: Uint8Array, contentType: string
     // The selfie goes to the try-on service once; the gift row keeps only the opaque img_ id
     // until the fittings finish, and every garment reuses it (uploads are free). In mock mode
     // the "service" is our own stand-in, which holds the photo while the gift is fitting.
-    const up = await client({ giftId: gift.id }).images.upload(photo, {
+    const up = await client({ giftId: gift.id, attempt }).images.upload(photo, {
       contentType: contentType as "image/jpeg" | "image/png",
       filename: contentType === "image/png" ? "me.png" : "me.jpg",
     });
     personId = up.id;
-    await run("UPDATE gifts SET person_image_id=? WHERE id=? AND attempt=? AND state='fitting'", [personId, gift.id, attempt]);
+    const kept = await run("UPDATE gifts SET person_image_id=? WHERE id=? AND attempt=? AND state='fitting'", [personId, gift.id, attempt]);
+    // Declined, erased or expired during the upload: keep nothing and start nothing. Clothsy's API
+    // has no call to delete an upload, so its copy stays unused until its own automatic deletion.
+    if (kept.rowsAffected !== 1) return byId(gift.id);
   } catch (e) {
     for (const f of fs) await onStartError(f.id, e, false);
     return advance(await byId(gift.id));
@@ -363,6 +366,9 @@ export async function startFit(t: string, photo: Uint8Array, contentType: string
 async function submit(f: Fitting, personImageId: string) {
   const garment = garmentById(f.garment_id)!;
   const garmentId = await garmentImageId(garment, { giftId: f.gift_id });
+  // The garment upload can be slow, and the gift may have closed meanwhile. The same check runs
+  // again before every HTTP attempt (giftClosed in clothsy.ts), so a retry cannot slip past it.
+  if (!(await mayStart(f.idempotency_key))) return;
   const job = await client({ giftId: f.gift_id }).tryons.create({
     person: { imageId: personImageId },
     garment: { imageId: garmentId },
@@ -381,6 +387,7 @@ const TRANSIENT = new Set(["RATE_LIMITED", "INTERNAL_ERROR", "START_FAILED", "UN
 
 async function onStartError(fid: string, e: unknown, canResume: boolean) {
   const { code, message } = errCode(e);
+  if (code === "GIFT_CLOSED") return; // nothing was sent; the close settles the fittings
   const f = await fById(fid);
   if (f.state !== "fitting") return;
   if (TRANSIENT.has(code) && canResume) return; // advance() resumes later with the SAME key
