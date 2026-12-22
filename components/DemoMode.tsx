@@ -14,7 +14,7 @@ export function DemoMode() {
     setBusy(true);
     setErr(null);
     try {
-      const r = await fetchRetry("/api/gifts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ garmentIds: ["white-mandarin-shirt", "grey-overshirt", "grey-linen-henley"], recipientName: "Arjun", giverName: "Maya" }) }, setWaking);
+      const r = await fetchRetry("/api/gifts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ garmentIds: ["white-mandarin-shirt", "tan-overshirt", "grey-linen-henley"], recipientName: "Arjun", giverName: "Maya" }) }, setWaking);
       const j = await r.json();
       if (!r.ok) throw new Error("bad");
       setPaths({ g: j.giverPath, r: j.recipientPath });

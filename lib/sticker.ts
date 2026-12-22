@@ -29,7 +29,7 @@ const CUTOUT: Record<string, { span: number; neck: number }> = {
   "grey-linen-henley": { span: 0.62, neck: 0.5 },
   "printed-tunic": { span: 0.78, neck: 0.55 },
   "burgundy-wrap-top": { span: 0.76, neck: 0.5 },
-  "grey-overshirt": { span: 0.675, neck: 0.48 },
+  "tan-overshirt": { span: 0.7, neck: 0.47 },
   "leather-jacket": { span: 0.8, neck: 0.5 },
 };
 
@@ -142,7 +142,7 @@ export async function paperDoll(personPhoto: Buffer, garmentPhoto: Buffer, title
 
   // A close-up leaves no room below the chin. Make the photo smaller; never cover the face.
   const k = Math.min(1, Math.max(MIN_PHOTO, FLOOR / (top + w * ratio + EDGE)));
-  const pw = Math.round(W * k);
+  const pw = 2 * Math.round((W * k) / 2); // even, like W: the photo sits exactly in the middle, with the same margin on both sides
   if (k < 1) {
     person = await photoAt(pw);
     x = (W - pw) / 2 + x * k;

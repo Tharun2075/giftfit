@@ -17,6 +17,9 @@ export async function POST(req: Request) {
       await run(`UPDATE gifts SET expires_at=? WHERE ${col}=?`, [Date.now() - 1000, b.token]);
       return Response.json({ ok: true });
     }
+    case "retire-garment": // as if the gift was made before a garment left the catalogue
+      await run("UPDATE gifts SET shortlist=? WHERE recipient_token=?", [JSON.stringify(["no-longer-sold"]), b.token]);
+      return Response.json({ ok: true });
     case "gift": {
       const col = b.kind === "g" ? "giver_token" : "recipient_token";
       const g = await one<{ id: string; state: string; needs_review: string | null }>(`SELECT id, state, needs_review FROM gifts WHERE ${col}=?`, [b.token]);

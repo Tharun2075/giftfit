@@ -12,7 +12,7 @@ const { spawn } = require("child_process");
 const { createClient } = require("@libsql/client");
 const sharp = require("sharp");
 const ADMIN = process.env.ADMIN || "";
-const SHORT = ["white-mandarin-shirt", "grey-overshirt", "grey-linen-henley"]; // the /demo gift
+const SHORT = ["white-mandarin-shirt", "tan-overshirt", "grey-linen-henley"]; // the /demo gift
 const OTHERS = ["printed-tunic", "leather-jacket", "burgundy-wrap-top"];
 
 const URL = (process.env.URL || "http://127.0.0.1:3000").replace(/\/$/, "");
@@ -738,6 +738,21 @@ async function scopedLog(req, tok) {
     check("T14 /demo: Maya shortlists the white shirt, overshirt and henley for Arjun, no speed claim", body?.giverName === "Maya" && body?.recipientName === "Arjun" && JSON.stringify(body?.garmentIds) === JSON.stringify(SHORT) && /Maya shortlisted three pieces for Arjun/.test(intro) && !/Priya|Tharun|60 seconds/.test(intro + main), JSON.stringify(body));
   } catch (e) {
     check("T14 demo", false, String(e).slice(0, 300));
+  }
+  try {
+    const old = await newGift(req);
+    await hook(req, { op: "retire-garment", token: old.r });
+    const codes = [(await req.get(`${URL}/api/gifts/g/${old.g}`)).status(), (await req.get(`${URL}/api/gifts/r/${old.r}`)).status()];
+    const said = [];
+    for (const link of [`/g/${old.g}`, `/r/${old.r}`]) {
+      const p = await phoneCtx.newPage();
+      await p.goto(URL + link);
+      said.push(await p.locator('main [role="alert"]').innerText({ timeout: 15000 }));
+      await p.close();
+    }
+    check("T14 an old gift with a garment no longer in the catalogue: both links say it is not valid, no crash", codes.every((c) => c === 404) && said.every((s) => /This gift link is not valid/.test(s)), `${codes} ${said.join(" | ")}`);
+  } catch (e) {
+    check("T14 old gift", false, String(e).slice(0, 300));
   }
 
   // ---------- T12 a second server: old leftovers purged at start, live wording, key not exposed ----------

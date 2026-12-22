@@ -162,7 +162,9 @@ export async function byToken(kind: "g" | "r", t: string): Promise<Gift | null> 
   await sweep();
   if (!/^[\w-]{10,64}$/.test(t)) return null;
   const col = kind === "g" ? "giver_token" : "recipient_token";
-  return one<Gift>(`SELECT ${COLS} FROM gifts WHERE ${col}=?`, [t]);
+  const g = await one<Gift>(`SELECT ${COLS} FROM gifts WHERE ${col}=?`, [t]);
+  // A gift with a garment that has left the catalogue cannot be shown: its link answers "not valid", and the sweep still wipes it on time.
+  return g && shortlistOf(g).every(Boolean) ? g : null;
 }
 
 /** Either token (giver or recipient) -> gift. Used to scope the request log to one gift. */
