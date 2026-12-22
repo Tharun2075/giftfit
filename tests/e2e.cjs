@@ -938,6 +938,20 @@ async function scopedLog(req, tok) {
     await dg.locator('[data-testid="giver-fit-0"]').waitFor();
     const doneText = await dg.locator('[data-testid="giver-watch"]').innerText();
     await dg.close();
+    // The recipient's delete buttons, with results on the page and after a piece has left the catalogue.
+    const dr = await phone2Ctx.newPage(), buttons = [];
+    await dr.goto(B + made2.recipientPath);
+    buttons.push((await dr.locator('[data-testid="erase"]').innerText()).trim());
+    const rc = createClient({ url: `file:${file}`, timeout: 5000 });
+    await rc.execute({ sql: `UPDATE gifts SET shortlist='["no-longer-sold"]' WHERE recipient_token=?`, args: [made2.recipientPath.split("/").pop()] });
+    rc.close();
+    await dr.goto(B + made2.recipientPath);
+    const goneText = await dr.locator('[data-testid="unavailable"]').innerText();
+    buttons.push((await dr.locator('[data-testid="erase"]').innerText()).trim());
+    wide.push(await dr.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+    await dr.screenshot({ path: `${OUT}/t12-live-unavailable.png` });
+    await dr.close();
+    check("T12 live mode: the recipient's delete buttons promise only Giftfit's copy, and the page of a retired piece says before the tap that Clothsy AI may keep its copies", buttons.length === 2 && buttons.every((t) => t === "Delete my results from Giftfit now") && !/Delete my photo/.test(goneText) && /Clothsy AI may keep its copies for up to 90 days and use them to train its AI\./.test(goneText) && wide.at(-1), `${buttons.join(" | ")} | ${goneText}`);
     check("T12 live mode: the giver's erased, expired and finished pages say Clothsy AI may keep copies up to 90 days, never that nobody can open them", giverEnds.length === 2 && /^These results were deleted from Giftfit\s+Arjun deleted them, so this link no longer shows them\./.test(giverEnds[0]) && /^This fitting has expired/.test(giverEnds[1]) && [...giverEnds, doneText].every((t) => /up to 90 days/.test(t) && !/Nobody can open them|results disappear/.test(t)), giverEnds.join(" | ").replace(/\s+/g, " "));
     await p.waitForTimeout(500);
     const all = (await Promise.all(served)).join("\n") + (await p.content());

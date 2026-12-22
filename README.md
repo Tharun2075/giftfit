@@ -151,7 +151,7 @@ Start the production build in mock mode with the test hooks on, then run the bro
 | T15 | A stored gift whose garment has left the catalogue: both pages open with a plain message, and nothing can be fitted, shown or picked. Erase and decline still return success and delete the selfie and the pictures, while fitting and when finished. Expiry and the 9 minute limit do too. Opening the link mid-fitting stops the fitting and deletes the selfie. | PASS |
 | T16 | A live-mode server against a fake Clothsy on the same machine. The recipient declines, then in a second run erases, during a slow selfie upload, a slow garment upload, the wait before a try-on is retried, the wait before the selfie is sent again, and a slow garment upload after a restart. After the close: 0 POST /tryons, the selfie is not sent again, and nothing is stored. A gift left open still gets its 3 try-ons after the same faults. | PASS |
 
-91/91 checks pass, plus T8, `tsc --noEmit` and `brand-check`.
+92/92 checks pass, plus T8, `tsc --noEmit` and `brand-check`.
 
 ## Limits
 

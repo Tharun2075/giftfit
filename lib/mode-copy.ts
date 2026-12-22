@@ -16,6 +16,10 @@ type Copy = {
   closed: string;
   expired: string;
   kept: string; // under the finished pictures
+  /** Delete buttons on the recipient's page: under the results, and when a piece has left the catalogue. */
+  eraseResults: string;
+  eraseUnavailable: string;
+  eraseNote?: string; // read before the tap on the second one
   /** The giver's page once the results are gone: deleted by the recipient, or timed out. */
   giverErased: { title: string; text: (name: string) => string };
   giverExpired: string;
@@ -58,6 +62,9 @@ export const COPY: Record<Mode, Copy> = {
     closed: `Giftfit did not store your photo and has deleted any results it had. Clothsy AI may keep its copies for up to 90 days and use them to train its AI. ${ASK}`,
     expired: `Giftfit has deleted any results it had. If you sent a photo, Giftfit did not store it, but Clothsy AI may keep its copies for up to 90 days and use them to train its AI. ${ASK}`,
     kept: "Giftfit deletes the pictures after 24 hours.",
+    eraseResults: "Delete my results from Giftfit now",
+    eraseUnavailable: "Delete my results from Giftfit now",
+    eraseNote: "Giftfit did not store your photo. Clothsy AI may keep its copies for up to 90 days and use them to train its AI.",
     giverErased: {
       title: "These results were deleted from Giftfit",
       text: (name) => `${name} deleted them, so this link no longer shows them. Clothsy AI may keep its copies for up to 90 days and use them to train its AI.`,
@@ -93,6 +100,8 @@ export const COPY: Record<Mode, Copy> = {
     closed: "The photo you sent has been deleted.",
     expired: "Any photo you sent and any finished pictures have been deleted.",
     kept: "The pictures are deleted after 24 hours.",
+    eraseResults: "Delete my results now",
+    eraseUnavailable: "Delete my photo and results now",
     giverErased: { title: "These results were deleted", text: (name) => `${name} deleted them. Nobody can open them any more.` },
     giverExpired: "Results are kept for 24 hours, links for 7 days.",
     giverKept: "These results disappear 24 hours after they were made.",

@@ -71,8 +71,9 @@ export function RecipientFlow({ token }: { token: string }) {
         <div className="card stack" data-testid="unavailable">
           <h2 data-step tabIndex={-1}>{gift.unavailable}</h2>
           <p className="muted">So this gift from {gift.giverName} can&apos;t be tried on or picked any more.</p>
+          {gift.attempt > 0 && copy.eraseNote && <p className="note">{copy.eraseNote}</p>}
           {gift.attempt > 0 ? (
-            <button className="btn block" disabled={busy} onClick={() => post("erase")} data-testid="erase">Delete my photo and results now</button>
+            <button className="btn block" disabled={busy} onClick={() => post("erase")} data-testid="erase">{copy.eraseUnavailable}</button>
           ) : (
             <button className="btn quiet block" disabled={busy} onClick={() => post("decline")} data-testid="decline">No thanks, close this gift</button>
           )}
@@ -157,7 +158,7 @@ export function RecipientFlow({ token }: { token: string }) {
           {missed.map((f) => <p key={f.idx} className="note" data-testid="missed">The {f.garment.title.toLowerCase()} could not be tried on: {f.rejectReason}{copy.noCredit}</p>)}
           <button className="btn quiet" disabled={busy} onClick={() => post("pick", JSON.stringify({ pick: "none" }))} data-testid="pick-none">None of these</button>
           <p className="note">{copy.kept}</p>
-          <button className="btn quiet" disabled={busy} onClick={() => post("erase")} data-testid="erase">Delete my results now</button>
+          <button className="btn quiet" disabled={busy} onClick={() => post("erase")} data-testid="erase">{copy.eraseResults}</button>
         </div>
       )}
 
