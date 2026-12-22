@@ -623,7 +623,7 @@ async function scopedLog(req, tok) {
       const p = await ctx.newPage();
       await p.addInitScript(() => { const o = window.scrollTo.bind(window); window.__how = []; window.scrollTo = (a) => { window.__how.push(a.behavior); o(a); };
         // The first frames of each new step: is its heading above the screen, so the page shows its end?
-        window.__off = []; let was = null, frames = 0, first = 0; const look = () => { const el = document.querySelector("[data-testid=recipient]"), h = document.querySelector("[data-step]"); if (el && h) { if (el.dataset.state !== was) { was = el.dataset.state; frames = 0; } const b = h.getBoundingClientRect(); if (frames++ < 12 && first++ > 12 && b.top < 0) window.__off.push(`${was} frame ${frames} top ${Math.round(b.top)}`); } requestAnimationFrame(look); }; requestAnimationFrame(look); });
+        window.__off = []; let was = null, frames = 0; const look = () => { const el = document.querySelector("[data-testid=recipient]"), h = document.querySelector("[data-step]"); if (el && h) { if (el.dataset.state !== was) { was = el.dataset.state; frames = 0; } const b = h.getBoundingClientRect(); if (frames++ < 12 && b.top < 0) window.__off.push(`${was} frame ${frames} top ${Math.round(b.top)}`); } requestAnimationFrame(look); }; requestAnimationFrame(look); });
       await p.goto(`${URL}/r/${gft.r}`);
       await p.locator('[data-testid="consent"]').scrollIntoViewIfNeeded();
       const seen = [];
@@ -641,8 +641,8 @@ async function scopedLog(req, tok) {
       if (motion === "reduce") check("T14 mock wait screen: no seconds, no speed claim, no AI wording", !/\d+ ?s\b|second|\bAI\b|Fitting the garments/i.test(wait) && /Making 3 sample pictures/.test(wait), wait.replace(/\s+/g, " ").slice(0, 160));
       if (motion === "reduce") {
         const gap = await p.evaluate(() => Math.round(document.querySelector(".facts").getBoundingClientRect().top - document.querySelector(".fitlist li:last-child").getBoundingClientRect().bottom));
-        const lines = await p.evaluate(() => { const m = document.querySelector(".fitlist .mono"), t = m.textContent, h = () => m.getBoundingClientRect().height, one = h(); m.textContent = "✓ ready"; const ready = h(); m.textContent = t; return [one, ready]; });
-        check("T14 '✓ ready' stays on one line on a phone", lines[0] === lines[1], `heights ${lines}`);
+        const lines = await p.evaluate(() => { const m = document.querySelector(".fitlist .mono"), t = m.textContent; m.textContent = "✓ ready"; const r = document.createRange(); r.selectNodeContents(m); const n = new Set([...r.getClientRects()].map((b) => Math.round(b.top))).size; m.textContent = t; return n; });
+        check("T14 '✓ ready' stays on one line on a phone", lines === 1, `${lines} line(s)`);
         check("T14 the last wait row does not touch the line below it", gap >= 10, `gap ${gap} px`);
         // Every state the strip passes through: chips and bar must agree with the rows, one piece at a time.
         const states = [];
