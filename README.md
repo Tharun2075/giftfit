@@ -1,6 +1,6 @@
 # Giftfit
 
-**Live demo: https://giftfit-27k1.onrender.com** (mock try-on mode: it never calls Clothsy AI, and the result is a garment picture laid over the photo; open `/demo` to play both phones on one screen). Free hosting: the first visit after 15 idle minutes takes about a minute to wake, and demo gifts reset when the server sleeps.
+**Live demo: https://giftfit-27k1.onrender.com** (mock try-on mode: it never calls Clothsy AI, and the result is a garment picture laid on the photo below the chin, or beside the photo when no face is found; open `/demo` to play both phones on one screen). Free hosting: the first visit after 15 idle minutes takes about a minute to wake, and demo gifts reset when the server sleeps.
 
 **Giftfit is a gifting app built on the Clothsy AI virtual try-on API** (HackTheFashion Global'26, track: Try-On Commerce). The giver shortlists up to three pieces and sends a link. The recipient says yes on their own phone (18+), takes one selfie, and Clothsy AI tries every piece on them. They tap a favourite, and the giver sees the try-ons and the pick before paying. The gift moment moves from "I hope it fits" to "they already chose it". The giver sees the finished try-on pictures, never the selfie file.
 
@@ -71,53 +71,57 @@ In mock mode the "Clothsy AI API" column is a stand-in inside our own server, so
 
 A gift costs **1 to 3 Clothsy try-ons** (one per shortlisted piece). Rejected photos and rejected garments cost nothing, and a retry on the same Idempotency-Key is charged once.
 
-## Real request log (from the e2e run, `CLOTHSY_MODE=mock`)
+## Request log of a test run (mock mode: no call reached Clothsy AI)
 
-Each gift has its own log page at `/log?token=<gift token>` ([screenshot](docs/request-log.png)). The excerpts below are pasted from that log for three test gifts. The log stores no image ids, no photos and no result links (the download is logged as `/result-download`).
+Each gift has its own log page at `/log?token=<gift token>` ([screenshot](docs/request-log.png)). The excerpts below are pasted from that log for three test gifts in the browser suite, with `CLOTHSY_MODE=mock` and `MOCK_LATENCY_MS=5000` (times in UTC). The log stores no image ids, no photos and no result links (the download is logged as `/result-download`).
 
-T1: three pieces, one selfie upload, three parallel try-ons, each with `consent: true` and its own key:
-
-```
-11:01:35.782  POST /images                -                                                try 1  201  -                      consent=-
-11:01:35.784  POST /images                -                                                try 1  201  -                      consent=-
-11:01:35.785  POST /tryons                gf-1150e121-fb81-4be8-8ba9-5c30017440bc-a1-g0    try 1  202  -                      consent=true  "Bordeaux cotton straight kurta"
-11:01:35.786  POST /images                -                                                try 1  201  -                      consent=-
-11:01:35.787  POST /tryons                gf-1150e121-fb81-4be8-8ba9-5c30017440bc-a1-g2    try 1  202  -                      consent=true  "Blush wrap midi dress"
-11:01:35.787  POST /images                -                                                try 1  201  -                      consent=-
-11:01:35.788  POST /tryons                gf-1150e121-fb81-4be8-8ba9-5c30017440bc-a1-g1    try 1  202  -                      consent=true  "Sage linen camp-collar shirt"
-11:01:39.479  GET  /tryons/{id}           -                                                try 1  200  pending                consent=-
-11:01:39.479  GET  /tryons/{id}           -                                                try 1  200  pending                consent=-
-11:01:39.479  GET  /tryons/{id}           -                                                try 1  200  pending                consent=-
-11:01:43.490  GET  /tryons/{id}           -                                                try 1  200  success                consent=-
-11:01:43.491  GET  /tryons/{id}           -                                                try 1  200  success                consent=-
-11:01:43.491  GET  /tryons/{id}           -                                                try 1  200  success                consent=-
-11:01:43.492  GET  /result-download       -                                                try 1  200  -                      consent=-
-11:01:43.492  GET  /result-download       -                                                try 1  200  -                      consent=-
-11:01:43.492  GET  /result-download       -                                                try 1  200  -                      consent=-
-```
-
-T2c: `RATE_LIMITED` twice, then accepted. All three tries use the **same** Idempotency-Key, so Clothsy charges once:
+T1: three pieces. The four `POST /images` are the selfie, once, and the three garment pictures. Then three parallel try-ons, each with `consent: true` and its own key. The stand-in finishes them one at a time, 4.5 s apart:
 
 ```
-11:02:05.225  POST /images                -                                                try 1  201  -                      consent=-
-11:02:05.225  POST /tryons                gf-6b71006f-e0d8-4353-99b0-e7fc947047e7-a1-g0    try 1  429  RATE_LIMITED           consent=true  "Bordeaux cotton straight kurta" retry-after=1s
-11:02:06.228  POST /tryons                gf-6b71006f-e0d8-4353-99b0-e7fc947047e7-a1-g0    try 2  429  RATE_LIMITED           consent=true  "Bordeaux cotton straight kurta" retry-after=1s
-11:02:07.230  POST /tryons                gf-6b71006f-e0d8-4353-99b0-e7fc947047e7-a1-g0    try 3  202  -                      consent=true  "Bordeaux cotton straight kurta"
-11:02:10.249  GET  /tryons/{id}           -                                                try 1  200  pending                consent=-
-11:02:13.259  GET  /tryons/{id}           -                                                try 1  200  success                consent=-
-11:02:13.260  GET  /result-download       -                                                try 1  200  -                      consent=-
+14:44:37.149  POST /images               -                                              try 1  201  -                      consent=-
+14:44:37.154  POST /images               -                                              try 1  201  -                      consent=-
+14:44:37.157  POST /tryons               gf-065b8293-3f8c-4365-8401-bd240905dc47-a1-g0  try 1  202  -                      consent=true  title="White linen kurta shirt with band collar, long sleeve"
+14:44:37.159  POST /images               -                                              try 1  201  -                      consent=-
+14:44:37.161  POST /tryons               gf-065b8293-3f8c-4365-8401-bd240905dc47-a1-g2  try 1  202  -                      consent=true  title="Grey slub linen short-sleeve notch-neck tunic top"
+14:44:37.163  POST /images               -                                              try 1  201  -                      consent=-
+14:44:37.166  POST /tryons               gf-065b8293-3f8c-4365-8401-bd240905dc47-a1-g1  try 1  202  -                      consent=true  title="Light grey wool-blend overshirt with chest pockets"
+14:44:40.754  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
+14:44:40.754  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
+14:44:40.755  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
+14:44:44.773  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
+14:44:44.773  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
+14:44:44.773  GET  /tryons/{id}          -                                              try 1  200  success                consent=-
+14:44:44.778  GET  /result-download      -                                              try 1  200  -                      consent=-
+14:44:49.071  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
+14:44:49.071  GET  /tryons/{id}          -                                              try 1  200  success                consent=-
+14:44:49.075  GET  /result-download      -                                              try 1  200  -                      consent=-
+14:44:53.247  GET  /tryons/{id}          -                                              try 1  200  success                consent=-
+14:44:53.275  GET  /result-download      -                                              try 1  200  -                      consent=-
+```
+
+T2c: `RATE_LIMITED` twice, then accepted. All three tries use the **same** Idempotency-Key, so the piece is charged once:
+
+```
+14:45:24.473  POST /images               -                                              try 1  201  -                      consent=-
+14:45:24.476  POST /tryons               gf-6179a076-9444-478f-bc01-b5c819407c22-a1-g0  try 1  429  RATE_LIMITED           consent=true  title="Pale blue printed kurti tunic with paisley and fern border" retry-after=1s
+14:45:25.479  POST /tryons               gf-6179a076-9444-478f-bc01-b5c819407c22-a1-g0  try 2  429  RATE_LIMITED           consent=true  title="Pale blue printed kurti tunic with paisley and fern border" retry-after=1s
+14:45:26.483  POST /tryons               gf-6179a076-9444-478f-bc01-b5c819407c22-a1-g0  try 3  202  -                      consent=true  title="Pale blue printed kurti tunic with paisley and fern border"
+14:45:29.501  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
+14:45:32.518  GET  /tryons/{id}          -                                              try 1  200  success                consent=-
+14:45:32.520  GET  /result-download      -                                              try 1  200  -                      consent=-
 ```
 
 T2b: `PERSON_PHOTO_REJECTED`. The recipient sees the API's reason and retakes the photo; attempt 2 gets a new key (`-a2-`):
 
 ```
-11:01:56.828  POST /images                -                                                try 1  201  -                      consent=-
-11:01:56.828  POST /tryons                gf-48628159-1c41-4f98-88e0-e96e2e3e0e34-a1-g0    try 1  422  PERSON_PHOTO_REJECTED  consent=true  "Bordeaux cotton straight kurta"
-11:01:56.911  POST /images                -                                                try 1  201  -                      consent=-
-11:01:56.912  POST /tryons                gf-48628159-1c41-4f98-88e0-e96e2e3e0e34-a2-g0    try 1  202  -                      consent=true  "Bordeaux cotton straight kurta"
-11:02:00.744  GET  /tryons/{id}           -                                                try 1  200  pending                consent=-
-11:02:04.754  GET  /tryons/{id}           -                                                try 1  200  success                consent=-
-11:02:04.755  GET  /result-download       -                                                try 1  200  -                      consent=-
+14:45:15.024  POST /images               -                                              try 1  201  -                      consent=-
+14:45:15.031  POST /images               -                                              try 1  201  -                      consent=-
+14:45:15.044  POST /tryons               gf-99075ecb-59bc-40de-8f30-568ab7d0a595-a1-g0  try 1  422  PERSON_PHOTO_REJECTED  consent=true  title="Pale blue printed kurti tunic with paisley and fern border"
+14:45:15.614  POST /images               -                                              try 1  201  -                      consent=-
+14:45:15.625  POST /tryons               gf-99075ecb-59bc-40de-8f30-568ab7d0a595-a2-g0  try 1  202  -                      consent=true  title="Pale blue printed kurti tunic with paisley and fern border"
+14:45:19.532  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
+14:45:23.575  GET  /tryons/{id}          -                                              try 1  200  success                consent=-
+14:45:23.699  GET  /result-download      -                                              try 1  200  -                      consent=-
 ```
 
 ## Tests
@@ -130,7 +134,7 @@ Start the production build in mock mode with the test hooks on, then run the bro
 
 | Test | What it proves | Result (2026-12-22) |
 |---|---|---|
-| T1 | Giver shortlists 3 (a 4th is disabled). Recipient consents and sends one selfie. 3 POST /tryons, each `consent:true`, own key, 202. 3 results with caption and alt text on both screens. Recipient's pick shows on the giver screen. Result JPEG carries the XMP label for a sample picture and makes no AI claim. | PASS, 3 results in 10.7 s (mock latency 5 s) |
+| T1 | Giver shortlists 3 (a 4th is disabled). Recipient consents and sends one selfie. 3 POST /tryons, each `consent:true`, own key, 202. 3 results with caption and alt text on both screens. Recipient's pick shows on the giver screen. Result JPEG carries the XMP label for a sample picture, makes no AI claim, and is served as `giftfit-sample-picture.jpg`. | PASS, 3 results |
 | T2a | Two devices tap consent within 1 s and both upload: still exactly 3 POST /tryons and 3 charges for 3 pieces | PASS |
 | T2b | PERSON_PHOTO_REJECTED: retake prompt with the API reason, then a new key and 1 charge | PASS |
 | T2c | 429, 429, 202 on the same key: 1 charge, 1 credit spent | PASS |
@@ -142,17 +146,17 @@ Start the production build in mock mode with the test hooks on, then run the bro
 | T8 | Built with a sentinel key: 0 hits for the variable name or the value in `.next/static`, no `NEXT_PUBLIC_` anywhere | PASS (`CLOTHSY_API_KEY=clothsy_live_SENTINEL npx next build && grep -rl "CLOTHSY_API_KEY\|SENTINEL" .next/static` prints nothing) |
 | T9 | `/api/log` gives 404 for anonymous users, a wrong admin token or an unknown gift token. A gift token returns only that gift's rows. `x-admin-token` returns all gifts. No `img_`, no result URL and no gift token in any log response, and no result URL in any gift response. `/log` stays private without a token. | PASS |
 | T11 | The selfie is gone from the database after every ending: done (all 3 results still delivered), photo rejected, declined, erased, expired, every piece failed, abandoned past the limit (with and without other visits), erased during a slow download. The test counts rows and also searches the raw database files for marker bytes put in the photo. A photo sent to a closed gift is refused and not stored. | PASS |
-| T12 | A second server in live mode with a sentinel key and an old database: leftover photos from the first version are purged at start, the consent text, footer, page description and log text are the live wording (and the sample wording on the mock server, from the same build), and the key is not in anything sent to the page. No Clothsy call is made. | PASS |
-| T13 | Mock pictures of all 6 garments, read back pixel by pixel: the garment is an opaque, unwarped cut-out with an even white edge below the chin, nothing outside the sticker and its shadow has changed, and the caption is readable. A garment without a cut-out becomes a photo card. | PASS |
-| T14 | On a phone, each new step's heading comes into view and takes the focus, with no smooth scrolling under reduced motion. The mock screens show no seconds, speed, credit or AI claim. Each step stops on a clean edge. The mock wait strip shows only states that have happened. Deleted results are called deleted, not expired. The mock picture keeps the whole head of tall, wide, off-centre and rotated photos, not stretched. `/demo` is Maya's gift of the white shirt, overshirt and grey linen henley to Arjun. | PASS |
+| T12 | A second server in live mode with a sentinel key and an old database: leftover photos from the first version are purged at start, the consent text, footer, page description and log text are the live wording (and the sample wording on the mock server, from the same build), and the key is not in anything sent to the page. A saved picture's file name follows the mode that made it. No Clothsy call is made. | PASS |
+| T13 | Mock pictures of all 6 garments, read back pixel by pixel: the garment is an opaque, unwarped cut-out with an even white edge below the chin, nothing outside the sticker and its shadow has changed, and the caption is readable. A garment without a cut-out becomes a photo card. When no face is found (drawn people tilted 45 and 90 degrees, upside down, at the bottom edge, in a 500x4000 photo), the whole photo is shown smaller with every pixel unchanged, and the sticker sits fully outside it. | PASS |
+| T14 | On a phone, each new step's heading comes into view and takes the focus, with no smooth scrolling under reduced motion. The mock screens show no seconds, speed, credit or AI claim. Each step starts at its heading, not at the page footer, and stops on a clean edge. The mock wait strip shows only states that have happened, each on one line. Deleted results are called deleted, not expired. The mock picture keeps the whole head of tall, wide, off-centre and rotated photos, not stretched. `/demo` is Maya's gift of the white shirt, overshirt and grey linen henley to Arjun. | PASS |
 
-62/62 checks pass, plus T8, `tsc --noEmit` and `brand-check`.
+68/68 checks pass, plus T8, `tsc --noEmit` and `brand-check`.
 
 ## Limits
 
-- **Mock vs live, honestly:** every try-on in the tests above ran against `lib/mock-clothsy.ts`, an in-process stand-in that follows Clothsy's published HTTP shape (status codes, error codes, Retry-After, idempotent replay, credits). Its picture is a paper-doll collage: a flat cut-out of the garment laid on the photo, captioned "Sample picture, not a real try-on". The real `clothsy-ai` SDK runs in both modes, so the retries and headers are the vendor's own code. **Live mode has not been run yet**: it is one env switch (`CLOTHSY_MODE=live`, `CLOTHSY_API_KEY` in server env only).
+- **Mock vs live, honestly:** every try-on in the tests above ran against `lib/mock-clothsy.ts`, an in-process stand-in that follows Clothsy's published HTTP shape (status codes, error codes, Retry-After, idempotent replay, credits). Its picture is a paper-doll collage: a flat cut-out of the garment laid on the photo below the chin, or beside the whole photo when the face finder finds no face (a tilted head, for example), captioned "Sample picture, not a real try-on". The real `clothsy-ai` SDK runs in both modes, so the retries and headers are the vendor's own code. **Live mode has not been run yet**: it is one env switch (`CLOTHSY_MODE=live`, `CLOTHSY_API_KEY` in server env only).
 - **The selfie in live mode:** it goes straight to Clothsy AI, and Giftfit does not store it. Giftfit keeps only the image id, until the try-ons finish. Clothsy deletes uploads "automatically, at the latest 35 days after upload" ([images docs](https://clothsyai.fabricvton.com/docs/api/images)).
-- **The selfie in mock mode (the hosted demo):** it is not sent to Clothsy AI. Our stand-in holds it in our own database while the gift is fitting. It is deleted when the pictures are finished, or when the photo is rejected, the gift is declined, erased or expired, or every piece fails. An abandoned fitting is stopped after 9 minutes, checked on every gift request, every 30 seconds and at server start, so the photo is gone within 10 minutes while the server runs. A local database file uses `secure_delete` and no WAL, so deleted photo bytes do not stay in the file. With a remote `DATABASE_URL` the provider decides how long deleted pages and backups last. The mock results show the photo with a garment laid over it.
+- **The selfie in mock mode (the hosted demo):** it is not sent to Clothsy AI. Our stand-in holds it in our own database while the gift is fitting. It is deleted when the pictures are finished, or when the photo is rejected, the gift is declined, erased or expired, or every piece fails. An abandoned fitting is stopped after 9 minutes, checked on every gift request, every 30 seconds and at server start, so the photo is gone within 10 minutes while the server runs. A local database file uses `secure_delete` and no WAL, so deleted photo bytes do not stay in the file. With a remote `DATABASE_URL` the provider decides how long deleted pages and backups last. The mock results show the photo with a garment on it or beside it.
 - **Results:** kept for 24 hours in both modes, then deleted. The recipient can delete them sooner. The recipient sees the lines for the current mode before saying yes.
 - **Consent:** adults only, opt-in. Consent and the 18+ statement are recorded server-side with a timestamp before any Clothsy call, and every POST /tryons sends `consent: true`. Nothing is pre-ticked, "No thanks" is one tap, and there is no fake urgency.
 - **Only the recipient's own photo.** The giver cannot upload anyone's picture, so there are no celebrity or third-party photos and no minors (the recipient attests 18+; the demo set is adults only).

@@ -14,7 +14,7 @@
 | App icon | app/icon.svg | .../giftfit/logo/logo-tile.svg | Ours | Favicon |
 | Colour tokens | app/tokens.css | Verbatim copy of .../giftfit/generated/tokens.css (BRAND.lock v0) | Ours | brand-check PASS |
 | Fonts: Instrument Serif, Geist, Geist Mono | next/font/google (self-hosted at build) | Google Fonts | SIL OFL 1.1 | |
-| Test person fixture | generated at test time inside the browser (drawn shapes, not a person) | tests/e2e.cjs makeFixture() | n/a | Never written to the repo; screenshots land in test-results/ (gitignored) |
+| Test persons | generated at test time (drawn shapes, not a person) | tests/e2e.cjs makeFixture() and drawPerson() | n/a | Seen only in docs/ and in test-results/ (gitignored) |
 
 No photos of real people are in the repo.
 

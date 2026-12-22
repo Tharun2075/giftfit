@@ -2,10 +2,11 @@
 
 ## Photo privacy and mock picture fix (2026-12-22)
 
-62/62 checks pass on the production build (mock adapter), plus tsc, next build and brand-check.
+68/68 checks pass on the production build (mock adapter), plus tsc, next build and brand-check.
 - Correction to the notes below: "never stored by Giftfit" was wrong in mock mode. The mock wrote every selfie to our mock_images table and nothing deleted it. Selfies are now deleted when the gift leaves `fitting`, within 10 minutes at the latest, and old leftovers are purged at server start (T11, T12).
 - The consent, declined and expired texts now depend on the mode sent by the server.
-- Mock pictures are now a paper-doll collage: an opaque cut-out with a white edge and a small shadow, below the chin, never bent to the body (T13; the test fails on the old see-through rendering).
+- Mock pictures are now a paper-doll collage: an opaque cut-out with a white edge and a small shadow, below the chin, never bent to the body (T13; the test fails on the old see-through rendering). When no face is found, the whole photo is shown smaller and the cut-out lies beside it, so a missed face is never covered (T13).
+- A saved picture is named by the mode that made it (T1, T12).
 - The stand-in finishes a shortlist one piece at a time (4.5 s apart), and the mock wait strip shows only what has happened. Live steps still follow the clock, because Clothsy reports no progress.
 - Results the recipient deleted are called deleted on both screens.
 - Every text that is true in only one mode (footer, page description, log intro, wait steps, speed, credits, captions, alt text, XMP label) is now chosen by mode in `lib/mode-copy.ts` (T12, T14). The caption and label notes below describe live mode.
@@ -73,7 +74,7 @@ Full output: test-results/e2e.out (gitignored, with screenshots t1-giver.png, t1
   - mock server lib/mock-clothsy.ts: MSW was rejected because one fetch injection into the SDK is enough;
   - logging fetch lib/clothsy.ts: the SDK has no hooks, and OpenTelemetry is too heavy for a viewer page;
   - progress strip, caption band, demo iframes, log table: plain UI with no library that fits.
-- Garments: our own SVG renders. Met API: 410 Gone. Openverse: noisy. See ASSETS.md.
+- Garments: our own SVG renders (replaced since by 6 Pexels photos). Met API: 410 Gone. Openverse: noisy. See ASSETS.md.
 
 ## Order slips and conflicts to flag
 - PITFALLS.md was written after the data layer, not before the build (the brief asked for before).
@@ -81,7 +82,7 @@ Full output: test-results/e2e.out (gitignored, with screenshots t1-giver.png, t1
 - The Clothsy docs disagree on the poll limit (60/min per account vs 30/min per try-on). We poll at most once per 2.5 s per gift.
 - The grievance contact is the address in the page footer (app/layout.tsx).
 
-## Top 3 gaps against SCORE-SHEET
+## Top 3 gaps against SCORE-SHEET (as of 2026-12-14; the garments are real photos since then, see ASSETS.md)
 1. Technological Implementation (9 needs a measured p50 under 40 s over 10 fittings): no live run yet. When the key lands, run 10 live fittings and put p50 on /log and in the README.
 2. Potential Impact / Quality of Idea: the README has no sourced number for the gift moment (unwanted gifts and returns), and the journey uses the API once. A second call per journey (e.g. a size or colour alternate, or the giver comparing 2 garments) would hit the "more than once" mark.
 3. Design: the garments are flat placeholders. Live results will look weak and the video needs real product photos with licences. There is also no deployed phone link yet, and the "finish on a phone in under 60 s" check has not been run on a real phone.
