@@ -29,7 +29,7 @@ const CUTOUT: Record<string, { span: number; neck: number }> = {
   "grey-linen-henley": { span: 0.62, neck: 0.5 },
   "printed-tunic": { span: 0.78, neck: 0.55 },
   "burgundy-wrap-top": { span: 0.76, neck: 0.5 },
-  "grey-overshirt": { span: 0.68, neck: 0.48 },
+  "grey-overshirt": { span: 0.675, neck: 0.48 },
   "leather-jacket": { span: 0.8, neck: 0.5 },
 };
 
