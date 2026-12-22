@@ -9,6 +9,8 @@ import { GARMENTS } from "./garments";
 // white cut line and a small shadow, laid on the photo below the chin. It is never bent to the
 // body, so nobody can take it for a real try-on. The photo is only scaled or cropped at the
 // feet; no pixel of the person outside the sticker and its shadow is changed.
+// When we cannot tell where the face is, the whole photo is made smaller and the sticker goes
+// next to it, so it cannot cover a face we missed.
 
 export const W = 768;
 export const H = 1024;
@@ -17,6 +19,8 @@ const EDGE = 9; // white cut line, the same width all round
 const GAP = 8; // chin to sticker
 const SHOULDERS = 2.7; // shoulder width in face widths
 const PAGE = "#FAF6F1"; // BRAND.lock light.bg
+const MARGIN = 28; // page colour around the photo and the sticker when they are side by side
+const APART = 36; // photo to garment in that layout: more than the white edge and the whole shadow
 const MIN_PHOTO = 0.62; // a close-up is made smaller to make room below the chin, but not below this
 
 /** public/cutouts/<id>.webp. span: shoulder width as a share of the cut-out; neck: where the collar is across it. */
@@ -72,6 +76,52 @@ async function sticker(image: Buffer, w: number) {
   return { cut: cut.data, edge: await layer("#FFFFFF", 1, 1), shadow: await layer("#16120F", 5, 0.38), pad };
 }
 
+/** Everything on the page, bottom to top: photo, shadow, white edge, garment (its top left corner at x, y). */
+async function collage(person: Buffer, photo: { left: number; top: number }, garment: Buffer, w: number, x: number, y: number) {
+  const s = await sticker(garment, w);
+  const left = x - s.pad;
+  const top = y - s.pad;
+  return sharp({ create: { width: W, height: H, channels: 3, background: PAGE } })
+    .composite([
+      { input: person, ...photo },
+      { input: s.shadow, left: left + 2, top: top + 5 },
+      { input: s.edge, left, top },
+      { input: s.cut, left, top },
+    ])
+    .jpeg({ quality: 92 })
+    .toBuffer();
+}
+
+/**
+ * No face found: a drawing, a tilted or upside-down head, a face at the edge. It could be anywhere,
+ * so the whole photo is shown smaller and the garment lies fully outside it. Of the two layouts,
+ * garment on the right or garment below, the one that leaves the photo larger is used.
+ */
+async function besidePhoto(personPhoto: Buffer, garment: Buffer, garmentRatio: number): Promise<Buffer> {
+  const upright = await sharp(personPhoto).autoOrient().png().toBuffer({ resolveWithObject: true });
+  const ratio = upright.info.height / upright.info.width;
+  const wide = W - 2 * MARGIN;
+  const high = FLOOR - 2 * MARGIN;
+  // Photo width in each layout: at most 60% of the page one way, all of it the other way.
+  const across = Math.min(wide * 0.6, high / ratio);
+  const down = Math.min(wide, (high * 0.6) / ratio);
+  const right = across >= down;
+  const pw = Math.max(1, Math.round(right ? across : down));
+  const person = await sharp(upright.data).resize({ width: pw, height: Math.max(1, Math.round(pw * ratio)), fit: "fill" }).png().toBuffer({ resolveWithObject: true });
+  const ph = person.info.height;
+  const roomW = (right ? wide - pw - APART : wide) - EDGE;
+  const roomH = (right ? high : high - ph - APART) - EDGE;
+  const w = Math.round(Math.min(roomW, roomH / garmentRatio, W * 0.55));
+  const h = Math.round(w * garmentRatio);
+  // Centre the pair on the page.
+  const mid = (room: number, size: number) => Math.round((room - size) / 2);
+  const x0 = mid(W, right ? pw + APART + w + EDGE : pw);
+  const y0 = mid(FLOOR, right ? ph : ph + APART + h + EDGE);
+  return right
+    ? collage(person.data, { left: x0, top: y0 }, garment, w, x0 + pw + APART, mid(FLOOR, h))
+    : collage(person.data, { left: x0, top: y0 }, garment, w, mid(W, w), y0 + ph + APART);
+}
+
 export async function paperDoll(personPhoto: Buffer, garmentPhoto: Buffer, title: string): Promise<Buffer> {
   // The photo keeps its shape and its top edge, so the whole head stays in frame. What is taller
   // than the picture is cropped at the feet end; what is missing below is page colour.
@@ -85,13 +135,13 @@ export async function paperDoll(personPhoto: Buffer, garmentPhoto: Buffer, title
   const meta = await sharp(image).metadata();
   const ratio = meta.height / meta.width;
   const face = await findFace(person);
-  // No face found (a drawing, a turned head): a fixed place on the chest of a centred person.
-  let x = face?.x ?? W / 2;
-  let top = face ? face.y + face.size * 0.58 + GAP + EDGE : H * 0.36;
-  let w = Math.min(face ? (face.size * SHOULDERS) / span : 400 / span, W * 0.92);
+  if (!face) return besidePhoto(personPhoto, image, ratio);
+  let x = face.x;
+  let top = face.y + face.size * 0.58 + GAP + EDGE;
+  let w = Math.min((face.size * SHOULDERS) / span, W * 0.92);
 
   // A close-up leaves no room below the chin. Make the photo smaller; never cover the face.
-  const k = face ? Math.min(1, Math.max(MIN_PHOTO, FLOOR / (top + w * ratio + EDGE))) : 1;
+  const k = Math.min(1, Math.max(MIN_PHOTO, FLOOR / (top + w * ratio + EDGE)));
   const pw = Math.round(W * k);
   if (k < 1) {
     person = await photoAt(pw);
@@ -100,17 +150,7 @@ export async function paperDoll(personPhoto: Buffer, garmentPhoto: Buffer, title
     w *= k;
   }
   w = Math.round(Math.min(w, (FLOOR - EDGE - top) / ratio)); // still too long: a smaller sticker
-  if (w < 40) throw new Error("no room for the garment below the face");
-  const s = await sticker(image, w);
-  const left = Math.round(Math.min(Math.max(x - w * neck, EDGE + 4), W - w - EDGE - 4)) - s.pad;
-  const y = Math.round(top) - s.pad;
-  return sharp({ create: { width: W, height: H, channels: 3, background: PAGE } })
-    .composite([
-      { input: person, left: Math.round((W - pw) / 2), top: 0 },
-      { input: s.shadow, left: left + 2, top: y + 5 },
-      { input: s.edge, left, top: y },
-      { input: s.cut, left, top: y },
-    ])
-    .jpeg({ quality: 92 })
-    .toBuffer();
+  if (w < 40) return besidePhoto(personPhoto, image, ratio); // no room below the chin
+  const left = Math.round(Math.min(Math.max(x - w * neck, EDGE + 4), W - w - EDGE - 4));
+  return collage(person, { left: Math.round((W - pw) / 2), top: 0 }, image, w, left, Math.round(top));
 }
