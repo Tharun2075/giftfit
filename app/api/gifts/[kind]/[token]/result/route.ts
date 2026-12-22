@@ -2,7 +2,7 @@ import { advance, byToken, resultJpeg } from "@/lib/gifts";
 import { fail } from "@/lib/http";
 
 // Serves only the captioned try-on result. There is no route that returns the selfie:
-// Giftfit never stores it (it goes straight to Clothsy as an upload).
+// live, it goes straight to Clothsy; mock, our stand-in holds it only while the gift is fitting.
 export async function GET(req: Request, ctx: { params: Promise<{ kind: string; token: string }> }) {
   try {
     const { kind, token } = await ctx.params;

@@ -59,7 +59,7 @@ export function GiverForm() {
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       <button className="btn block" disabled={busy} data-testid="make-link">{busy ? "Making the link..." : "Make the gift link"}</button>
-      <p className="note">You will never see their photo, only the try-on results and their pick, and only if they say yes. Each piece is one try-on.</p>
+      <p className="note">You see only the finished pictures of them and their pick, and only if they say yes. The selfie itself is never shown to you. Each piece is one try-on.</p>
     </form>
   );
 }

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { usePoll } from "./usePoll";
 import { ProgressStrip } from "./ProgressStrip";
 import { ResultReveal } from "./ResultReveal";
+import { PHOTO_COPY } from "@/lib/photo-copy";
 
 // Shrink to <=1600 px JPEG in the browser: keeps it under 4 MB and drops EXIF/GPS.
 async function toJpeg(file: File): Promise<Blob> {
@@ -20,13 +21,6 @@ async function toJpeg(file: File): Promise<Blob> {
   }
 }
 
-const RETENTION = [
-  "Your selfie goes only to the try-on service (Clothsy AI). Giftfit does not store it, and the giver never sees it.",
-  "The try-on service deletes uploaded photos automatically within 35 days.",
-  "The result is kept for 24 hours, then deleted. You can delete it sooner.",
-  "Giftfit never uses your photo for training.",
-];
-
 export function RecipientFlow({ token }: { token: string }) {
   const { gift, error, refresh, setGift, skew } = usePoll("r", token);
   const [busy, setBusy] = useState(false);
@@ -34,6 +28,8 @@ export function RecipientFlow({ token }: { token: string }) {
   if (error && !gift) return <p className="alert" role="alert">{error}</p>;
   if (!gift) return <p className="muted">Opening your gift...</p>;
   const n = gift.shortlist.length;
+  const copy = PHOTO_COPY[gift.mode];
+  const retention = copy.retention(gift.giverName);
   const done = gift.fittings.filter((f) => f.state === "done");
   const missed = gift.fittings.filter((f) => f.state === "rejected");
 
@@ -83,8 +79,8 @@ export function RecipientFlow({ token }: { token: string }) {
             ))}
           </div>
           <div className="card stack">
-            <p>See {n > 1 ? "them" : "it"} on you before {gift.giverName} buys. You take one selfie; an AI makes a try-on preview{n > 1 ? " of each piece" : ""}. You pick a favourite, and {gift.giverName} sees the results and your pick.</p>
-            <ul className="retention" data-testid="retention">{RETENTION.map((l) => <li key={l}>{l}</li>)}</ul>
+            <p>See {n > 1 ? "them" : "it"} on you before {gift.giverName} buys. {copy.how(n)} You pick a favourite, and {gift.giverName} sees the results and your pick.</p>
+            <ul className="retention" data-testid="retention">{retention.map((l) => <li key={l}>{l}</li>)}</ul>
             <button className="btn block" disabled={busy} onClick={() => post("consent", JSON.stringify({ consent: true, adult: true }))} data-testid="consent">
               I am 18 or over and agree to try {n > 1 ? "them" : "it"} on
             </button>
@@ -99,7 +95,7 @@ export function RecipientFlow({ token }: { token: string }) {
           <h2>{gift.state === "rejected" ? "Let's try another photo" : "Now a selfie"}</h2>
           {gift.state === "rejected" && (
             <p className="alert" role="alert" data-testid="retake">
-              {gift.rejectReason} No credit was used. Stand back so your upper body shows, face the camera, just you in the frame.
+              {gift.rejectReason}{gift.rejectCode === "FITTING_TIMED_OUT" ? "" : " No credit was used."} Stand back so your upper body shows, face the camera, just you in the frame.
             </p>
           )}
           <div className="card stack">
@@ -115,7 +111,7 @@ export function RecipientFlow({ token }: { token: string }) {
               </label>
             </div>
             {busy && <p className="note" aria-live="polite">Sending your photo securely...</p>}
-            <ul className="retention">{RETENTION.map((l) => <li key={l}>{l}</li>)}</ul>
+            <ul className="retention">{retention.map((l) => <li key={l}>{l}</li>)}</ul>
             <button className="btn quiet" disabled={busy} onClick={() => post("decline")}>Changed my mind, no thanks</button>
           </div>
         </div>
@@ -146,8 +142,8 @@ export function RecipientFlow({ token }: { token: string }) {
         </div>
       )}
 
-      {gift.state === "declined" && <div className="card"><h2>No problem</h2><p className="muted">You passed on this one. No photo was taken.</p></div>}
-      {gift.state === "expired" && <div className="card" data-testid="expired"><h2>This fitting has expired</h2><p className="muted">The result was deleted. Nothing about your photo is kept by Giftfit.</p></div>}
+      {gift.state === "declined" && <div className="card" data-testid="declined"><h2>No problem</h2><p className="muted">You passed on this one. {gift.attempt > 0 ? copy.closed : "No photo was taken."}</p></div>}
+      {gift.state === "expired" && <div className="card" data-testid="expired"><h2>This fitting has expired</h2><p className="muted">{copy.expired}</p></div>}
       {msg && <p className="error" role="alert" data-testid="msg">{msg}</p>}
     </div>
   );

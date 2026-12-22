@@ -75,9 +75,24 @@ const SCHEMA = [
     expires_at INTEGER NOT NULL,
     PRIMARY KEY (garment_id, mode)
   )`,
-  // Mock Clothsy side (only used when CLOTHSY_MODE=mock). This plays the vendor's
-  // storage, not ours: Giftfit itself never stores the raw selfie.
-  `CREATE TABLE IF NOT EXISTS mock_images (id TEXT PRIMARY KEY, bytes BLOB NOT NULL, created_at INTEGER NOT NULL)`,
+  // Mock Clothsy side (only filled when CLOTHSY_MODE=mock). It plays the vendor's storage,
+  // but it is our database, so in mock mode a real selfie is held here for a short time.
+  // `bytes` comes last so the sweep can read the other columns without loading photos.
+  `CREATE TABLE IF NOT EXISTS mock_uploads (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('person','garment')),
+    gift_id TEXT,
+    created_at INTEGER NOT NULL,
+    bytes BLOB NOT NULL,
+    CHECK (kind = 'garment' OR gift_id IS NOT NULL)
+  )`,
+  // The one place a selfie is deleted. Whenever a gift is written with any state other than
+  // 'fitting' (done, rejected, declined, expired), its photo goes in the same transaction,
+  // whichever route or function did it. Uploads need a 'fitting' gift (see mock-clothsy.ts),
+  // so a photo cannot arrive after its gift has closed.
+  `CREATE TRIGGER IF NOT EXISTS gift_left_fitting_delete_photo
+    AFTER UPDATE OF state ON gifts WHEN NEW.state <> 'fitting'
+    BEGIN DELETE FROM mock_uploads WHERE kind = 'person' AND gift_id = NEW.id; END`,
   `CREATE TABLE IF NOT EXISTS mock_jobs (
     id TEXT PRIMARY KEY,
     idempotency_key TEXT UNIQUE NOT NULL,
@@ -90,32 +105,53 @@ const SCHEMA = [
     message TEXT
   )`,
   `CREATE TABLE IF NOT EXISTS mock_config (k TEXT PRIMARY KEY, v TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS gifts_open_expiry ON gifts(expires_at) WHERE state <> 'expired'`,
 ];
 
-let client: Client | null = null;
-let ready: Promise<void> | null = null;
+// On globalThis so every route bundle in this process shares one client.
+const shared = globalThis as unknown as { giftfitDb?: Client; giftfitReady?: Promise<void> | null };
+const dbUrl = () => process.env.DATABASE_URL || "file:./data/giftfit.db";
+const isFile = () => dbUrl().startsWith("file:");
 
 function getClient(): Client {
-  if (!client) {
-    const url = process.env.DATABASE_URL || "file:./data/giftfit.db";
-    if (url.startsWith("file:")) mkdirSync("./data", { recursive: true });
-    client = createClient({ url, authToken: process.env.DATABASE_AUTH_TOKEN || undefined });
+  if (!shared.giftfitDb) {
+    if (isFile()) mkdirSync("./data", { recursive: true });
+    shared.giftfitDb = createClient({
+      url: dbUrl(),
+      authToken: process.env.DATABASE_AUTH_TOKEN || undefined,
+      // One connection for a local file: the client pools up to 20 by default, and a PRAGMA
+      // such as secure_delete only holds on the connection that ran it.
+      ...(isFile() ? { concurrency: 1, timeout: 5000 } : {}),
+    });
   }
-  return client;
+  return shared.giftfitDb;
+}
+
+async function prepare(c: Client) {
+  if (isFile()) {
+    // Deleted photos must leave the file too. secure_delete zeroes freed pages, and the
+    // rollback journal is removed at every commit (a WAL file would keep the old pages).
+    await c.execute("PRAGMA journal_mode=DELETE");
+    await c.execute("PRAGMA secure_delete=ON");
+  }
+  for (const s of SCHEMA) await c.execute(s);
+  // Until 2026-12-22 the mock kept every upload, selfies included, in mock_images. Purge it.
+  // Garment pictures are ours and simply upload again.
+  const old = await c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mock_images'");
+  if (old.rows.length) {
+    await c.execute("DROP TABLE IF EXISTS mock_images");
+    if (isFile()) await c.execute("VACUUM");
+  }
+  await c.execute("DELETE FROM garment_uploads WHERE mode='mock' AND image_id NOT IN (SELECT id FROM mock_uploads)");
 }
 
 export async function db(): Promise<Client> {
   const c = getClient();
-  if (!ready) {
-    ready = (async () => {
-      if ((process.env.DATABASE_URL || "file:").startsWith("file:")) {
-        await c.execute("PRAGMA journal_mode=WAL");
-        await c.execute("PRAGMA busy_timeout=5000");
-      }
-      for (const s of SCHEMA) await c.execute(s);
-    })();
-  }
-  await ready;
+  shared.giftfitReady ??= prepare(c).catch((e) => {
+    shared.giftfitReady = null; // try again on the next request
+    throw e;
+  });
+  await shared.giftfitReady;
   return c;
 }
 

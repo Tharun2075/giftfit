@@ -15,6 +15,12 @@ import { one, run } from "./db";
 // "result_faults" works the same for result downloads: ["RESULT_404"] makes the next
 // GET of a resultUrl answer 404, as an expired or missing result would.
 
+// Photos: a selfie is stored only while its gift is fitting. The gift's own state change
+// deletes it (trigger in db.ts), and sweep() in gifts.ts ends fittings left unfinished.
+
+/** Who is uploading. Anything not marked as our garment is treated as a person's photo. */
+export type UploadCtx = { giftId?: string; garment?: boolean };
+
 export const MOCK_RESULT_HOST = "mock.clothsy.invalid";
 
 const ID_KEY_RE = /^[A-Za-z0-9_-]{8,128}$/;
@@ -75,7 +81,7 @@ function isImage(b: Uint8Array): boolean {
 
 const latency = () => Number(process.env.MOCK_LATENCY_MS ?? 7000);
 
-export async function mockFetch(input: string | URL | Request, init: RequestInit = {}): Promise<Response> {
+export async function mockFetch(input: string | URL | Request, init: RequestInit = {}, ctx: UploadCtx = {}): Promise<Response> {
   const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
   const path = url.pathname.replace(/^.*\/api\/v1/, "");
   const method = (init.method || "GET").toUpperCase();
@@ -86,9 +92,9 @@ export async function mockFetch(input: string | URL | Request, init: RequestInit
     if (method !== "GET") return err("NOT_FOUND");
     const rf = await popFault("result_faults");
     if (rf === "RESULT_404") return Response.json({ error: "Not found", code: "NOT_FOUND" }, { status: 404 });
-    if (rf === "RESULT_SLOW") await new Promise((r) => setTimeout(r, 4000)); // test T2g: download still in flight when the gift closes
     try {
       const bytes = await mockResultBytes(url.pathname.split("/").pop()!);
+      if (rf === "RESULT_SLOW") await new Promise((r) => setTimeout(r, 4000)); // test T2g: picture made, download still in flight when the gift closes
       return new Response(new Uint8Array(bytes), { status: 200, headers: { "Content-Type": "image/jpeg" } });
     } catch {
       return Response.json({ error: "Not found", code: "NOT_FOUND" }, { status: 404 });
@@ -106,7 +112,16 @@ export async function mockFetch(input: string | URL | Request, init: RequestInit
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (!isImage(bytes)) return err("UNSUPPORTED_IMAGE");
     const id = "img_mock_" + randomUUID().replace(/-/g, "");
-    await run("INSERT INTO mock_images(id,bytes,created_at) VALUES(?,?,?)", [id, bytes, Date.now()]);
+    if (ctx.garment) {
+      await run("INSERT INTO mock_uploads(id,kind,created_at,bytes) VALUES(?,'garment',?,?)", [id, Date.now(), bytes]);
+    } else {
+      // Stored only if the gift is still fitting: a photo can never land after the gift closed.
+      const r = await run(
+        "INSERT INTO mock_uploads(id,kind,gift_id,created_at,bytes) SELECT ?,'person',id,?,? FROM gifts WHERE id=? AND state='fitting'",
+        [id, Date.now(), bytes, ctx.giftId ?? ""],
+      );
+      if (r.rowsAffected !== 1) return err("IMAGE_REJECTED");
+    }
     return Response.json({ id, expiresAt: new Date(Date.now() + 864e5).toISOString() }, { status: 201 });
   }
 
@@ -130,7 +145,7 @@ export async function mockFetch(input: string | URL | Request, init: RequestInit
     const garment = String(body.garmentImageId || "");
     if (!person || !garment) return err("INVALID_IMAGE_ID");
     for (const id of [person, garment]) {
-      if (!(await one("SELECT 1 FROM mock_images WHERE id=?", [id]))) return err("INVALID_IMAGE_ID");
+      if (!(await one("SELECT 1 FROM mock_uploads WHERE id=?", [id]))) return err("INVALID_IMAGE_ID");
     }
     const id = randomUUID();
     await run(
@@ -172,12 +187,15 @@ async function mockResultBytes(id: string): Promise<Buffer> {
     [id],
   );
   if (!job) throw new Error("mock result not found");
-  const p = await one<{ bytes: ArrayBuffer }>("SELECT bytes FROM mock_images WHERE id=?", [job.person_image_id]);
-  const g = await one<{ bytes: ArrayBuffer }>("SELECT bytes FROM mock_images WHERE id=?", [job.garment_image_id]);
-  const person = await sharp(Buffer.from(p!.bytes)).resize(768, 1024, { fit: "cover" }).toBuffer();
-  const garment = await sharp(Buffer.from(g!.bytes))
+  const p = await one<{ bytes: ArrayBuffer }>("SELECT bytes FROM mock_uploads WHERE id=?", [job.person_image_id]);
+  const g = await one<{ bytes: ArrayBuffer }>("SELECT bytes FROM mock_uploads WHERE id=?", [job.garment_image_id]);
+  if (!p || !g) throw new Error("mock upload is gone"); // the gift closed and took its photo with it
+  const person = await sharp(Buffer.from(p.bytes)).resize(768, 1024, { fit: "cover" }).toBuffer();
+  // PNG, not the input's JPEG: JPEG has no alpha, so the clear padding would turn into black bars.
+  const garment = await sharp(Buffer.from(g.bytes))
     .resize(430, 573, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
     .ensureAlpha()
+    .png()
     .toBuffer();
   const tag = Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="40"><rect width="180" height="40" rx="6" fill="#16120F" fill-opacity="0.75"/><text x="90" y="26" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#FFFFFF" text-anchor="middle">MOCK RENDER</text></svg>`,

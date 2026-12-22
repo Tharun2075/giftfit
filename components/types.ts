@@ -8,6 +8,7 @@ export type FittingView = {
   rejectReason: string | null;
 };
 export type GiftView = {
+  mode: "mock" | "live";
   state: "created" | "consented" | "fitting" | "done" | "rejected" | "declined" | "expired";
   version: number;
   giverName: string;

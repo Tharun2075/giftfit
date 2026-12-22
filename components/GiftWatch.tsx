@@ -32,7 +32,7 @@ export function GiftWatch({ token }: { token: string }) {
       )}
       {gift.state === "consented" && <div className="card"><h2>{name} said yes</h2><p className="muted">Waiting for {name}&apos;s selfie...</p></div>}
       {gift.state === "fitting" && <ProgressStrip gift={gift} skew={skew.current} who={`Trying ${n > 1 ? `${n} pieces` : "it"} on ${name}`} />}
-      {gift.state === "rejected" && <div className="card"><h2>{name} is retaking the photo</h2><p className="muted">The first photo could not be used. No credit was spent on it.</p></div>}
+      {gift.state === "rejected" && <div className="card"><h2>{name} is retaking the photo</h2><p className="muted">The last photo did not give a try-on, so we asked for a new one.</p></div>}
       {gift.state === "done" && (
         <div className="stack">
           <h2>{picked ? `${name} picked the ${picked.garment.title.toLowerCase()}` : gift.pick === "none" ? `${name} passed on these` : `${name} tried on ${done.length > 1 ? `${done.length} pieces` : "your pick"}`}</h2>
@@ -52,7 +52,7 @@ export function GiftWatch({ token }: { token: string }) {
           <p className="note">These results disappear 24 hours after they were made.</p>
         </div>
       )}
-      {gift.state === "declined" && <div className="card"><h2>{name} passed on this one</h2><p className="muted">No photo was taken. You could pick something else.</p></div>}
+      {gift.state === "declined" && <div className="card"><h2>{name} passed on this one</h2><p className="muted">You could pick something else.</p></div>}
       {gift.state === "expired" && <div className="card" data-testid="expired"><h2>This fitting has expired</h2><p className="muted">Results are kept for 24 hours, links for 7 days.</p></div>}
       {gift.state !== "created" && <p className="note"><a href={`/log?token=${token}`}>Request log for this gift</a></p>}
     </div>

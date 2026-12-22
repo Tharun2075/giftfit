@@ -2,7 +2,7 @@ import "server-only";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { InValue } from "@libsql/client";
 import { all, db, one, run } from "./db";
-import { client, errCode, garmentImageId, resultBytes, scrubUrls } from "./clothsy";
+import { client, errCode, garmentImageId, mode, resultBytes, scrubUrls } from "./clothsy";
 import { burnCaption } from "./caption";
 import { garmentById, type Garment } from "./garments";
 
@@ -75,6 +75,9 @@ export const RESULT_TTL_MS = 864e5; // a result lives 24 h, like Clothsy's resul
 const POLL_GAP_MS = 2500; // Clothsy: poll every 2-3 s, 30/min per try-on
 const RESUME_AFTER_MS = 15_000; // a fitting with no job id this long after start is resumed
 const REVIEW_AFTER_MS = 5 * 60_000;
+// A selfie held by the mock lives at most 10 minutes: the limit plus one sweep stays under that.
+const PHOTO_LIMIT_MS = 9 * 60_000;
+const SWEEP_EVERY_MS = 30_000;
 
 export class GiftError extends Error {
   constructor(public code: string, message: string, public status = 400) {
@@ -85,7 +88,58 @@ export class GiftError extends Error {
 const token = () => randomBytes(18).toString("base64url");
 export const shortlistOf = (g: Gift): Garment[] => (JSON.parse(g.shortlist) as string[]).map((id) => garmentById(id)!);
 
+/** Repeat the sweep on a timer, one per process. Called at server start and by every sweep. */
+export function startSweeper() {
+  const p = globalThis as unknown as { giftfitSweeper?: ReturnType<typeof setInterval> };
+  if (p.giftfitSweeper) return;
+  p.giftfitSweeper = setInterval(() => void sweep(), SWEEP_EVERY_MS);
+  p.giftfitSweeper.unref?.();
+  void sweep();
+}
+
+/**
+ * Clean up gifts nobody reopens. Every gift lookup and every new gift runs this first, and a
+ * timer repeats it while the server is up. Two jobs: a gift past its expiry is closed (results
+ * wiped), and a fitting whose photo the mock has held too long is stopped, which deletes the
+ * photo. In live mode the mock holds nothing, so a live fitting is never cut short here.
+ */
+async function sweep(): Promise<void> {
+  startSweeper();
+  try {
+    const now = Date.now();
+    const old = now - PHOTO_LIMIT_MS;
+    const due = await all<{ id: string }>(
+      "SELECT id FROM gifts WHERE state <> 'expired' AND expires_at < ? UNION SELECT gift_id AS id FROM mock_uploads WHERE kind='person' AND created_at < ? LIMIT 50",
+      [now, old],
+    );
+    if (!due.length) return;
+    // Photos first and on their own: no photo outlives the limit, whatever happens below.
+    await run("DELETE FROM mock_uploads WHERE kind='person' AND created_at < ?", [old]);
+    for (const { id } of due) {
+      const g = await byId(id);
+      if (now > g.expires_at) await closeGift(g, "expired", { person_image_id: null });
+      else await stopFitting(g);
+    }
+  } catch (e) {
+    console.error("sweep failed, will retry", e);
+  }
+}
+
+/** End an abandoned fitting: open pieces are rejected, then the normal settle path runs. */
+async function stopFitting(g: Gift) {
+  if (g.state !== "fitting") return;
+  for (const f of await fittingsOf(g)) {
+    if (f.state !== "fitting") continue;
+    await fcas(f, "rejected", {
+      reject_code: "FITTING_TIMED_OUT",
+      reject_reason: "This fitting was left unfinished, so your photo was deleted.",
+    });
+  }
+  await settle(await byId(g.id));
+}
+
 export async function createGift(giverName: string, recipientName: string, garmentIds: string[]) {
+  await sweep();
   const ids = [...new Set(garmentIds.map(String))];
   if (ids.length < 1 || ids.length > MAX_SHORTLIST)
     throw new GiftError("SHORTLIST_SIZE", `Pick 1 to ${MAX_SHORTLIST} garments.`);
@@ -104,6 +158,7 @@ export async function createGift(giverName: string, recipientName: string, garme
 }
 
 export async function byToken(kind: "g" | "r", t: string): Promise<Gift | null> {
+  await sweep();
   if (!/^[\w-]{10,64}$/.test(t)) return null;
   const col = kind === "g" ? "giver_token" : "recipient_token";
   return one<Gift>(`SELECT ${COLS} FROM gifts WHERE ${col}=?`, [t]);
@@ -111,6 +166,7 @@ export async function byToken(kind: "g" | "r", t: string): Promise<Gift | null> 
 
 /** Either token (giver or recipient) -> gift. Used to scope the request log to one gift. */
 export async function byAnyToken(t: string): Promise<Gift | null> {
+  await sweep();
   if (!/^[\w-]{10,64}$/.test(t)) return null;
   return one<Gift>(`SELECT ${COLS} FROM gifts WHERE giver_token=? OR recipient_token=?`, [t, t]);
 }
@@ -260,14 +316,15 @@ export async function startFit(t: string, photo: Uint8Array, contentType: string
 
   let personId: string;
   try {
-    // The selfie goes straight to Clothsy once; Giftfit keeps only the opaque img_ id
-    // until the fittings finish, and every garment reuses it (uploads are free).
+    // The selfie goes to the try-on service once; the gift row keeps only the opaque img_ id
+    // until the fittings finish, and every garment reuses it (uploads are free). In mock mode
+    // the "service" is our own stand-in, which holds the photo while the gift is fitting.
     const up = await client({ giftId: gift.id }).images.upload(photo, {
       contentType: contentType as "image/jpeg" | "image/png",
       filename: contentType === "image/png" ? "me.png" : "me.jpg",
     });
     personId = up.id;
-    await run("UPDATE gifts SET person_image_id=? WHERE id=? AND attempt=?", [personId, gift.id, attempt]);
+    await run("UPDATE gifts SET person_image_id=? WHERE id=? AND attempt=? AND state='fitting'", [personId, gift.id, attempt]);
   } catch (e) {
     for (const f of fs) await onStartError(f.id, e, false);
     return advance(await byId(gift.id));
@@ -414,6 +471,7 @@ async function settle(g: Gift): Promise<Gift> {
     (await cas(g, "rejected", {
       reject_code: first.reject_code,
       reject_reason: first.reject_reason,
+      person_image_id: null,
       needs_review: review,
     })) ?? byId(g.id)
   );
@@ -434,6 +492,7 @@ export async function view(g: Gift, kind: "g" | "r") {
   const shortlist = shortlistOf(g);
   const fs = g.state === "expired" || g.state === "declined" ? [] : await fittingsOf(g);
   return {
+    mode: mode(), // the photo wording on screen depends on who really holds the photo
     state: g.state,
     version: g.version,
     giverName: g.giver_name,

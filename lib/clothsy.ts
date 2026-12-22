@@ -17,7 +17,8 @@ export function mode(): Mode {
   return process.env.CLOTHSY_MODE === "live" ? "live" : "mock";
 }
 
-type Ctx = { giftId?: string };
+// garment: this upload is one of our product pictures, not a person's photo.
+type Ctx = { giftId?: string; garment?: boolean };
 
 /** Strip any URL from free text (error strings can carry the secret resultUrl). */
 export function scrubUrls(t: string): string {
@@ -82,7 +83,7 @@ export function client(ctx: Ctx = {}): Clothsy {
     baseUrl: process.env.CLOTHSY_BASE_URL || undefined,
     maxRetries: 2,
     timeoutMs: 30_000,
-    fetch: loggingFetch(ctx, m === "live" ? (globalThis.fetch.bind(globalThis) as typeof fetch) : (mockFetch as typeof fetch)),
+    fetch: loggingFetch(ctx, m === "live" ? (globalThis.fetch.bind(globalThis) as typeof fetch) : (((i, n) => mockFetch(i, n, ctx)) as typeof fetch)),
   });
 }
 
@@ -95,7 +96,7 @@ export async function garmentImageId(g: Garment, ctx: Ctx): Promise<string> {
   );
   if (hit && Number(hit.expires_at) > Date.now() + 60_000) return hit.image_id;
   const bytes = await readFile(path.join(process.cwd(), "public", g.image));
-  const up = await client(ctx).images.upload(new Uint8Array(bytes), { contentType: "image/jpeg", filename: `${g.id}.jpg` });
+  const up = await client({ ...ctx, garment: true }).images.upload(new Uint8Array(bytes), { contentType: "image/jpeg", filename: `${g.id}.jpg` });
   const exp = Date.parse(up.expiresAt) - 3600_000;
   await run(
     "INSERT INTO garment_uploads(garment_id,mode,image_id,expires_at) VALUES(?,?,?,?) ON CONFLICT(garment_id,mode) DO UPDATE SET image_id=excluded.image_id, expires_at=excluded.expires_at",
