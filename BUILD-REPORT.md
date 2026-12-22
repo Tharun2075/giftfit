@@ -2,10 +2,13 @@
 
 ## Photo privacy and mock picture fix (2026-12-22)
 
-49/49 checks pass on the production build (mock adapter), plus tsc, next build and brand-check.
+57/57 checks pass on the production build (mock adapter), plus tsc, next build and brand-check.
 - Correction to the notes below: "never stored by Giftfit" was wrong in mock mode. The mock wrote every selfie to our mock_images table and nothing deleted it. Selfies are now deleted when the gift leaves `fitting`, within 10 minutes at the latest, and old leftovers are purged at server start (T11, T12).
 - The consent, declined and expired texts now depend on the mode sent by the server.
 - Mock pictures no longer have black bars (T13).
+- Every text that is true in only one mode (footer, page description, log intro, wait steps, speed, credits, captions, alt text, XMP label) is now chosen by mode in `lib/mode-copy.ts` (T12, T14). The caption and label notes below describe live mode.
+- "15 to 30 seconds" and "Under 60 seconds end to end" are gone: neither had a source.
+- Each new step's heading comes into view and takes the focus; mock pictures keep the whole head; the demo is Maya's gift to Arjun (T14).
 - "Not deployed" below was true on 2026-12-14. The app has since been hosted in mock mode (README).
 
 ## v0.2b (round 2b, 2026-12-14)

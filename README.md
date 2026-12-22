@@ -55,12 +55,12 @@ sequenceDiagram
         S->>C: GET /tryons/id
     end
     S->>C: GET resultUrl (logged as /result-download, never the secret link; a 404 ends that piece as needs_review)
-    Note over S: caption + AI label (XMP) burned in, CAS fitting -> done
+    Note over S: caption burned in, XMP label added, CAS fitting -> done
     Note over S: all pieces settled: gift -> done, selfie id dropped, 24 h expiry starts
     S-->>R: try-ons with "This one" / "None of these"
     S-->>G: try-ons only (never the selfie file)
     R->>S: POST pick
-    S-->>G: "Priya's pick" badge, Wrap it
+    S-->>G: "Arjun's pick" badge, Wrap it
 ```
 
 In mock mode the "Clothsy AI API" column is a stand-in inside our own server, so the selfie is held in our database while the gift is fitting. A database trigger deletes it in the same transaction that moves the gift out of `fitting`, whichever route caused it (`lib/db.ts`).
@@ -130,7 +130,7 @@ Start the production build in mock mode with the test hooks on, then run the bro
 
 | Test | What it proves | Result (2026-12-22) |
 |---|---|---|
-| T1 | Giver shortlists 3 (a 4th is disabled). Recipient consents and sends one selfie. 3 POST /tryons, each `consent:true`, own key, 202. 3 results with caption and alt text on both screens. Recipient's pick shows on the giver screen. Result JPEG carries the XMP AI label. | PASS, 3 results in 10.7 s (mock latency 5 s) |
+| T1 | Giver shortlists 3 (a 4th is disabled). Recipient consents and sends one selfie. 3 POST /tryons, each `consent:true`, own key, 202. 3 results with caption and alt text on both screens. Recipient's pick shows on the giver screen. Result JPEG carries the XMP label for a sample picture and makes no AI claim. | PASS, 3 results in 10.7 s (mock latency 5 s) |
 | T2a | Two devices tap consent within 1 s and both upload: still exactly 3 POST /tryons and 3 charges for 3 pieces | PASS |
 | T2b | PERSON_PHOTO_REJECTED: retake prompt with the API reason, then a new key and 1 charge | PASS |
 | T2c | 429, 429, 202 on the same key: 1 charge, 1 credit spent | PASS |
@@ -142,10 +142,11 @@ Start the production build in mock mode with the test hooks on, then run the bro
 | T8 | Built with a sentinel key: 0 hits for the variable name or the value in `.next/static`, no `NEXT_PUBLIC_` anywhere | PASS (`CLOTHSY_API_KEY=clothsy_live_SENTINEL npx next build && grep -rl "CLOTHSY_API_KEY\|SENTINEL" .next/static` prints nothing) |
 | T9 | `/api/log` gives 404 for anonymous users, a wrong admin token or an unknown gift token. A gift token returns only that gift's rows. `x-admin-token` returns all gifts. No `img_`, no result URL and no gift token in any log response, and no result URL in any gift response. `/log` stays private without a token. | PASS |
 | T11 | The selfie is gone from the database after every ending: done (all 3 results still delivered), photo rejected, declined, erased, expired, every piece failed, abandoned past the limit (with and without other visits), erased during a slow download. The test counts rows and also searches the raw database files for marker bytes put in the photo. A photo sent to a closed gift is refused and not stored. | PASS |
-| T12 | A second server in live mode with a sentinel key and an old database: leftover photos from the first version are purged at start, the consent text is the live wording, and the key is not in anything sent to the page. No Clothsy call is made. | PASS |
+| T12 | A second server in live mode with a sentinel key and an old database: leftover photos from the first version are purged at start, the consent text, footer, page description and log text are the live wording (and the sample wording on the mock server, from the same build), and the key is not in anything sent to the page. No Clothsy call is made. | PASS |
 | T13 | Mock pictures of all 6 garments: the padded areas show the photo (no black bars), the head area is unchanged | PASS |
+| T14 | On a phone, each new step's heading comes into view and takes the focus, with no smooth scrolling under reduced motion. The mock screens show no seconds, speed, credit or AI claim. The mock picture keeps the whole head of tall, wide, off-centre and rotated photos, not stretched. `/demo` is Maya's gift of the shirt, overshirt and jacket to Arjun. | PASS |
 
-49/49 checks pass, plus T8, `tsc --noEmit` and `brand-check`.
+57/57 checks pass, plus T8, `tsc --noEmit` and `brand-check`.
 
 ## Limits
 
@@ -156,7 +157,8 @@ Start the production build in mock mode with the test hooks on, then run the bro
 - **Consent:** adults only, opt-in. Consent and the 18+ statement are recorded server-side with a timestamp before any Clothsy call, and every POST /tryons sends `consent: true`. Nothing is pre-ticked, "No thanks" is one tap, and there is no fake urgency.
 - **Only the recipient's own photo.** The giver cannot upload anyone's picture, so there are no celebrity or third-party photos and no minors (the recipient attests 18+; the demo set is adults only).
 - **Daywear and outerwear only.** No undergarments and no swimwear.
-- **Every result says it is AI:** a burned-in caption ("AI try-on - fit, colour and drape may differ"), alt text, and an XMP `compositeWithTrainedAlgorithmicMedia` label. Giftfit never claims an exact fit.
+- **Every result says what it is:** in live mode a burned-in caption ("AI try-on - fit, colour and drape may differ"), alt text, and an XMP `compositeWithTrainedAlgorithmicMedia` label. In mock mode no AI makes the picture, so the caption is "Sample picture, not a real try-on" and the XMP label is `compositeCapture`. Giftfit never claims an exact fit.
+- **Wording follows the mode:** every text that is true in only one mode (photo handling, footer, wait steps, speed, credits, captions) is in `lib/mode-copy.ts`, and the server sends the mode when the page is opened. Speed and seconds are shown in live mode only; the "under 30 seconds" line is quoted from the [Clothsy docs](https://clothsyai.fabricvton.com/docs/api).
 - **No biometric inference:** no body measurements, no emotion or attribute guesses, and no clinical or adaptive-garment claims.
 - **The key stays on the server:** every SDK module imports `server-only`, and T8 proves the key is not in the client bundle.
 - **Garment images** are 6 real Pexels-licence photos (credits in ASSETS.md and the footer).
