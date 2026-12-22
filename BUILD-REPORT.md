@@ -2,9 +2,10 @@
 
 ## Photo privacy and mock picture fix (2026-12-22)
 
-87/87 checks pass on the production build (mock adapter; T16 uses live mode against a fake Clothsy), plus tsc, next build and brand-check.
+88/88 checks pass on the production build (mock adapter; T16 uses live mode against a fake Clothsy), plus tsc, next build and brand-check.
 - Correction to the notes below: "never stored by Giftfit" was wrong in mock mode. The mock wrote every selfie to our mock_images table and nothing deleted it. Selfies are now deleted when the gift leaves `fitting`, within 10 minutes at the latest, and old leftovers are purged at server start (T11, T12).
 - Declining or erasing during an upload or a retry wait now stops the try-ons that have not started. Before, live mode still started every paid try-on. The gift is checked right before each POST /tryons and each selfie upload, SDK retries included (T16: its 10 close cases fail on 6410e18).
+- Live-mode retention corrected: Clothsy's terms (section 5, read 2026-12-22) say 90 days and AI training, not only the 35 days in the images docs. The consent, declined, erased and expired texts now say so (T12). Mock texts are unchanged.
 - The consent, declined and expired texts now depend on the mode sent by the server.
 - Mock pictures are now a paper-doll collage: an opaque cut-out with a white edge and a small shadow, below the chin, never bent to the body (T13; the test fails on the old see-through rendering). When no face is found, the whole photo is shown smaller and the cut-out lies beside it, so a missed face is never covered (T13).
 - A saved picture is named by the mode that made it (T1, T12).
@@ -79,7 +80,7 @@ Full output: test-results/e2e.out (gitignored, with screenshots t1-giver.png, t1
 
 ## Order slips and conflicts to flag
 - PITFALLS.md was written after the data layer, not before the build (the brief asked for before).
-- Retention: IDEA says "30 d shared look / 90 d adult review", but the Clothsy docs only say uploads are deleted within 35 days and results last 24 h. The app shows the docs' numbers. The docs say nothing about vendor training, so the app only promises "no training by Giftfit".
+- (Replaced on 2026-12-22, see the top section.) Retention: IDEA says "30 d shared look / 90 d adult review", but the Clothsy docs only say uploads are deleted within 35 days and results last 24 h. The app shows the docs' numbers. The docs say nothing about vendor training, so the app only promises "no training by Giftfit".
 - The Clothsy docs disagree on the poll limit (60/min per account vs 30/min per try-on). We poll at most once per 2.5 s per gift.
 - The grievance contact is the address in the page footer (app/layout.tsx).
 

@@ -156,7 +156,7 @@ export function RecipientFlow({ token }: { token: string }) {
           </div>
           {missed.map((f) => <p key={f.idx} className="note" data-testid="missed">The {f.garment.title.toLowerCase()} could not be tried on: {f.rejectReason}{copy.noCredit}</p>)}
           <button className="btn quiet" disabled={busy} onClick={() => post("pick", JSON.stringify({ pick: "none" }))} data-testid="pick-none">None of these</button>
-          <p className="note">The pictures are deleted after 24 hours.</p>
+          <p className="note">{copy.kept}</p>
           <button className="btn quiet" disabled={busy} onClick={() => post("erase")} data-testid="erase">Delete my results now</button>
         </div>
       )}

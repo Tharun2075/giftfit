@@ -13,6 +13,7 @@ type Copy = {
   retention: (giver: string) => string[];
   closed: string;
   expired: string;
+  kept: string; // under the finished pictures
   waiting: (n: number, who: string) => string;
   /** ready: pieces finished so far. mock: name only what has really happened; the last one is now. */
   steps: (ready: number, n: number) => string[];
@@ -29,6 +30,11 @@ type Copy = {
   alt: (name: string, garment: string) => string;
 };
 
+// Live photo lines. Sources, read 2026-12-22: clothsyai.fabricvton.com/tos section 5 "Images kept for
+// review" (90 days, quality checks, AI training from 22 December 2026) and /docs/api/images "Privacy
+// and deletion" (uploads: at the latest 35 days). The terms changed that same day: read them again before going live.
+const ASK = "To ask for earlier deletion, write to info@thatched.ai."; // the contact in app/layout.tsx
+
 export const COPY: Record<Mode, Copy> = {
   live: {
     site: "Gift clothes they have already tried on. AI try-on by Clothsy AI.",
@@ -37,12 +43,14 @@ export const COPY: Record<Mode, Copy> = {
     how: (n) => `You take one selfie; an AI makes a try-on preview${n > 1 ? " of each piece" : ""}.`,
     retention: () => [
       "Your selfie goes only to the try-on service (Clothsy AI). Giftfit does not store it, and the giver never sees it.",
-      "The try-on service deletes uploaded photos automatically within 35 days.",
-      "The result is kept for 24 hours, then deleted. You can delete it sooner.",
-      "Giftfit never uses your photo for training.",
+      "Clothsy AI keeps your photo and the try-on results for 90 days, then deletes them. In that time it uses them to check quality and to train its AI. Deleting them does not undo that training.",
+      "If no try-on starts, Clothsy AI deletes the uploaded photo within 35 days.",
+      "Giftfit keeps the results for 24 hours, then deletes them. You can delete Giftfit's copy sooner.",
+      "Giftfit itself never uses your photo for training.",
     ],
-    closed: "Giftfit kept no copy of the photo you sent. The try-on service deletes it within 35 days.",
-    expired: "Any results were deleted. Giftfit keeps no copy of your photo; the try-on service deletes uploads within 35 days.",
+    closed: `Giftfit did not store your photo and has deleted any results it had. Clothsy AI may keep its copies for up to 90 days and use them to train its AI. ${ASK}`,
+    expired: `Giftfit has deleted any results it had. If you sent a photo, Giftfit did not store it, but Clothsy AI may keep its copies for up to 90 days and use them to train its AI. ${ASK}`,
+    kept: "Giftfit deletes the pictures after 24 hours.",
     waiting: (n, who) => `Trying ${n > 1 ? `${n} pieces` : "it"} on ${who}`,
     steps: () => ["Photo received", "Fitting the garments", "Settling the drape", "Adding the AI label"],
     working: "fitting...",
@@ -70,6 +78,7 @@ export const COPY: Record<Mode, Copy> = {
     ],
     closed: "The photo you sent has been deleted.",
     expired: "Any photo you sent and any finished pictures have been deleted.",
+    kept: "The pictures are deleted after 24 hours.",
     waiting: (n) => (n > 1 ? `Making ${n} sample pictures` : "Making a sample picture"),
     steps: (ready, n) => ["Photo received", n > 1 ? "Making the pictures" : "Making the picture", ...(ready > 0 ? [`${ready} of ${n} ready`] : [])],
     working: "making...",

@@ -899,10 +899,27 @@ async function scopedLog(req, tok) {
     }
     check("T12 file name of a saved picture: AI try-on for a live picture, sample picture for a mock one", names[0] === '200 inline; filename="giftfit-ai-try-on.jpg"' && names[1] === '200 inline; filename="giftfit-sample-picture.jpg"', names.join(" | "));
     const card = await p.locator('[data-testid="recipient"]').innerText();
+    const fits = () => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    const before = await p.locator('[data-testid="retention"]').evaluate((ul) => !!(ul.compareDocumentPosition(document.querySelector('[data-testid="consent"]')) & Node.DOCUMENT_POSITION_FOLLOWING));
+    const wide = [await fits()];
+    await p.screenshot({ path: `${OUT}/t12-live-consent.png`, fullPage: true });
+    // The closed screens after a photo was sent: declined, erased, timed out.
+    const ends = [];
+    for (const [state, code] of [["declined", null], ["expired", "ERASED"], ["expired", null]]) {
+      const c = createClient({ url: `file:${file}`, timeout: 5000 });
+      await c.execute({ sql: "UPDATE gifts SET state=?, reject_code=?, attempt=1, version=version+1 WHERE recipient_token=?", args: [state, code, made.recipientPath.split("/").pop()] });
+      c.close();
+      await p.goto(B + made.recipientPath);
+      ends.push(await p.locator(`[data-testid="${state}"]`).innerText());
+      wide.push(await fits());
+      await p.screenshot({ path: `${OUT}/t12-live-${code || state}.png`.toLowerCase(), fullPage: false });
+    }
+    check("T12 live mode: declined, erased and expired screens say what Giftfit deleted, that Clothsy AI may keep its copies up to 90 days and train on them, and whom to ask; nothing wider than a phone",
+      /^Your results were deleted/.test(ends[1]) && /^This fitting has expired/.test(ends[2]) && ends.every((t) => /Giftfit (did not store your photo and )?has deleted any results it had/.test(t) && /Clothsy AI may keep its copies for up to 90 days and use them to train its AI\. To ask for earlier deletion, write to info@thatched\.ai\./.test(t) && !/35 days/.test(t)) && wide.length === 4 && wide.every(Boolean), `fits=${wide}`);
     await p.waitForTimeout(500);
     const all = (await Promise.all(served)).join("\n") + (await p.content());
     await p.close();
-    check("T12 live mode: consent text names Clothsy AI and 35 days, no demo wording", /goes only to the try-on service \(Clothsy AI\)/.test(live) && /35 days/.test(live) && /24 hours/.test(live) && /an AI makes a try-on preview/.test(card) && !/Sample mode|10 minutes|not a real AI/.test(card));
+    check("T12 live mode: before consent the page says Clothsy AI keeps photo and results 90 days and trains its AI on them, unused uploads 35 days, Giftfit's copy 24 hours; no demo wording", /goes only to the try-on service \(Clothsy AI\)/.test(live) && /Giftfit does not store it/.test(live) && /Clothsy AI keeps your photo and the try-on results for 90 days, then deletes them\. In that time it uses them to check quality and to train its AI\. Deleting them does not undo that training\./.test(live) && /If no try-on starts, Clothsy AI deletes the uploaded photo within 35 days\./.test(live) && /Giftfit keeps the results for 24 hours/.test(live) && before && /an AI makes a try-on preview/.test(card) && !/Sample mode|10 minutes|not a real AI/.test(card));
     check("T12 live mode: the key is not in anything sent to the page", all.length > 1000 && !all.includes("SENTINEL") && !all.includes("CLOTHSY_API_KEY"), `${all.length} chars searched`);
   } catch (e) {
     check("T12", false, String(e).slice(0, 300));
