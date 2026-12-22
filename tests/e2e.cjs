@@ -1,9 +1,15 @@
 // Giftfit end-to-end tests T1, T2a-d, T3 against a running server (mock adapter).
 // Run: URL=http://host:port ADMIN=<LOG_ADMIN_TOKEN> node tests/e2e.cjs   (CDP_URL=http://... to attach to a running Chrome)
 // Needs the server started with GIFTFIT_TEST_HOOKS=1, CLOTHSY_MODE=mock and LOG_ADMIN_TOKEN=<same as ADMIN>.
-// Covers T1 (3-garment shortlist, two phones), T2a-f, T3, T9. T8 is a build grep (see README).
+// Covers T1 (3-garment shortlist, two phones), T2a-g, T3, T9-T13. T8 is a build grep (see README).
+// T11-T12 read the database files, so run this on the same machine as the server. T12 starts its own live-mode server.
 const { chromium } = require("playwright");
 const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const net = require("net");
+const { spawn } = require("child_process");
+const { createClient } = require("@libsql/client");
 const sharp = require("sharp");
 const ADMIN = process.env.ADMIN || "";
 const SHORT = ["printed-tunic", "white-mandarin-shirt", "burgundy-wrap-top"];
@@ -148,7 +154,7 @@ async function scopedLog(req, tok) {
     check("T1 one selfie upload, 3 charges, 3 logged result downloads", info.log.filter((l) => l.path === "/images").length === 4 && info.charged === 3 && downloads(info).length === 3 && downloads(info).every((d) => d.status === 200), `uploads(person+3 garments)=${info.log.filter((l) => l.path === "/images").length} charged=${info.charged} downloads=${downloads(info).map((d) => d.status).join(",")}`);
     check("T1 recipient pick shows on giver screen", pickedCard === 1 && /pick/.test(pickTxt), pickTxt);
     check("T1 result is JPEG with our XMP AI label", img.headers()["content-type"] === "image/jpeg" && xmp);
-    check("T1 retention lines shown before consent", /35 days/.test(retention) && /24 hours/.test(retention) && /training/.test(retention));
+    check("T1 retention lines shown before consent, mock wording (held by our stand-in, 10 minutes, not sent to Clothsy)", /not sent to Clothsy AI/.test(retention) && /within 10 minutes/.test(retention) && !/35 days|does not store/.test(retention) && /24 hours/.test(retention) && /training/.test(retention));
     globalThis.t1 = { giverTok, recipientTok: recipientLink.split("/r/")[1], src, id: info.id };
   } catch (e) {
     check("T1 thin path", false, String(e).slice(0, 300));
@@ -355,6 +361,196 @@ async function scopedLog(req, tok) {
     check("T9 /log page: private without token; with token lists keys and retries", /gf-/.test(t) && /retry 1/.test(t) && /RATE_LIMITED/.test(t));
   } catch (e) {
     check("T9", false, String(e).slice(0, 300));
+  }
+
+  // ---------- T11 the selfie is gone from the database after every ending ----------
+  // The photo carries a marker, so the test can also search the raw database files for it.
+  const MARK = "GIFTFIT-TEST-PHOTO-BYTES";
+  const marked = Buffer.concat([fixture, Buffer.from(MARK.repeat(4000))]);
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const get = async (k, tok) => (await req.get(`${URL}/api/gifts/${k}/${tok}`)).json();
+  const act = async (tok, a, data) => (await req.post(`${URL}/api/gifts/r/${tok}/${a}`, data ? { data } : {})).json();
+  const photos = (tok) => hook(req, { op: "photos", kind: "r", token: tok, marker: MARK });
+  const otherVisit = () => req.get(`${URL}/api/gifts/g/${globalThis.t1.giverTok}`); // someone else's gift
+  const send = (tok) => req.post(`${URL}/api/gifts/r/${tok}/fit`, { multipart: { photo: { name: "me.jpg", mimeType: "image/jpeg", buffer: marked } }, timeout: 60000 });
+  async function fitted(ids, faults = {}) {
+    const gft = await newGift(req, "Lata", ids);
+    await act(gft.r, "consent", { consent: true, adult: true });
+    await hook(req, { op: "faults", faults: [], ...faults });
+    await send(gft.r);
+    return gft;
+  }
+  const shown = (p) => `rows=${p.rows} files=[${p.inFiles}]`;
+  const gone = (p) => p.rows === 0 && p.fileFound && p.inFiles.length === 0;
+  async function ending(name, fn) {
+    try {
+      const { before, after, ok, detail } = await fn();
+      const held = !before || (before.rows === 1 && before.inFiles.length > 0); // proves the search can find it
+      check(`T11 ${name}: selfie gone (0 rows, no bytes in the database files)`, held && gone(after) && ok, `${before ? `during ${shown(before)} -> ` : ""}after ${shown(after)} ${detail || ""}`);
+    } catch (e) {
+      check(`T11 ${name}`, false, String(e).slice(0, 300));
+    }
+  }
+  await ending("done", async () => {
+    const x = await fitted(SHORT);
+    const before = await photos(x.r);
+    const fin = await waitState(req, "r", x.r, ["done", "rejected"]);
+    const imgs = [];
+    for (const f of fin.fittings) imgs.push(f.result ? (await req.get(URL + f.result.src)).status() : 0);
+    return { before, after: await photos(x.r), ok: fin.state === "done" && imgs.join() === "200,200,200", detail: `results=${imgs}` };
+  });
+  await ending("photo rejected", async () => {
+    const x = await fitted(["printed-tunic"], { faults: ["PERSON_PHOTO_REJECTED"] });
+    return { after: await photos(x.r), ok: (await get("r", x.r)).state === "rejected" };
+  });
+  await ending("declined after a rejected photo", async () => {
+    const x = await fitted(["printed-tunic"], { faults: ["PERSON_PHOTO_REJECTED"] });
+    const d = await act(x.r, "decline");
+    const p = await phoneCtx.newPage();
+    await p.goto(`${URL}/r/${x.r}`);
+    const txt = await p.locator('[data-testid="declined"]').innerText();
+    await p.close();
+    return { after: await photos(x.r), ok: d.state === "declined" && /photo you sent has been deleted/.test(txt) && !/No photo was taken/.test(txt), detail: txt.replace(/\n+/g, " ") };
+  });
+  await ending("erased while fitting", async () => {
+    const x = await fitted(SHORT);
+    const before = await photos(x.r);
+    const e = await act(x.r, "erase");
+    return { before, after: await photos(x.r), ok: e.state === "expired" };
+  });
+  await ending("expired while fitting, link never reopened", async () => {
+    const x = await fitted(SHORT);
+    const before = await photos(x.r);
+    await hook(req, { op: "expire", kind: "r", token: x.r });
+    await otherVisit();
+    const after = await photos(x.r);
+    const info = await hook(req, { op: "gift", kind: "r", token: x.r });
+    return { before, after, ok: info.state === "expired" && info.fittings.every((f) => f.state === "rejected"), detail: `state=${info.state}` };
+  });
+  await ending("every piece failed", async () => {
+    const x = await fitted(SHORT, { resultFaults: ["RESULT_404", "RESULT_404", "RESULT_404"] });
+    const before = await photos(x.r);
+    const fin = await waitState(req, "r", x.r, ["done", "rejected"]);
+    return { before, after: await photos(x.r), ok: fin.state === "rejected" && fin.fittings.every((f) => f.state === "rejected") };
+  });
+  await ending("abandoned past the 9 minute limit, link never reopened", async () => {
+    const x = await fitted(SHORT);
+    await hook(req, { op: "age-photo", token: x.r, ms: 8 * 60000 });
+    await otherVisit();
+    const before = await photos(x.r); // 8 minutes old: still allowed
+    await hook(req, { op: "age-photo", token: x.r, ms: 61000 });
+    await otherVisit();
+    const after = await photos(x.r);
+    const info = await hook(req, { op: "gift", kind: "r", token: x.r });
+    const v = await get("r", x.r);
+    return { before, after, ok: info.state === "rejected" && info.fittings.every((f) => f.reject_code === "FITTING_TIMED_OUT") && /photo was deleted/.test(v.rejectReason || ""), detail: `state=${info.state}` };
+  });
+  await ending("abandoned past the limit with no visits at all (30 s timer)", async () => {
+    const x = await fitted(["printed-tunic"]);
+    const before = await photos(x.r);
+    await hook(req, { op: "age-photo", token: x.r, ms: 10 * 60000 });
+    await sleep(33000);
+    return { before, after: await photos(x.r), ok: true };
+  });
+  await ending("erased during a slow download", async () => {
+    const x = await fitted(["printed-tunic"], { resultFaults: ["RESULT_SLOW"] });
+    await sleep(5800);
+    const inflight = get("r", x.r); // starts the 4 s download
+    await sleep(1500);
+    const before = await photos(x.r);
+    await act(x.r, "erase");
+    const atClose = await photos(x.r);
+    const late = await inflight;
+    await sleep(500);
+    const info = await hook(req, { op: "gift", kind: "r", token: x.r });
+    return { before, after: await photos(x.r), ok: gone(atClose) && late.state === "expired" && downloads(info)[0]?.status === 200 && info.fittings.every((f) => !f.has_bytes), detail: `at close ${shown(atClose)}` };
+  });
+  try {
+    const x = await fitted(["printed-tunic"]);
+    await act(x.r, "erase");
+    const again = await send(x.r); // a photo sent to a closed gift is refused and not stored
+    const p = await photos(x.r);
+    check("T11 a photo sent after the gift closed is not stored, and no photo of any gift is left", again.status() === 410 && gone(p) && p.total === 0, `${again.status()} total=${p.total}`);
+  } catch (e) {
+    check("T11 late photo", false, String(e).slice(0, 300));
+  }
+
+  // ---------- T13 mock picture: no black bars, person untouched outside the garment box ----------
+  try {
+    const plain = await sharp(fixture).rotate().resize(768, 1024, { fit: "cover", position: "top" }).removeAlpha().raw().toBuffer();
+    const rows = [];
+    for (const ids of [SHORT, ["grey-linen-henley", "grey-overshirt", "leather-jacket"]]) {
+      const x = await fitted(ids);
+      const fin = await waitState(req, "r", x.r, ["done", "rejected"]);
+      for (const f of fin.fittings) {
+        const jpg = await (await req.get(URL + f.result.src)).body();
+        fs.writeFileSync(`${OUT}/t13-${f.garment.id}.jpg`, jpg);
+        const { data, info } = await sharp(jpg).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+        const diff = (x0, y0, x1, y1) => {
+          let s = 0, n = 0;
+          for (let y = y0; y < y1; y++) for (let xx = x0; xx < x1; xx++) for (let c = 0; c < 3; c++, n++) s += Math.abs(data[(y * info.width + xx) * 3 + c] - plain[(y * 768 + xx) * 3 + c]);
+          return s / n;
+        };
+        // Garment box: 430x573 at (169,300). Padding is what "contain" leaves free, 6 px in from the edges.
+        const m = await sharp(path.join(__dirname, "../public", f.garment.image)).metadata();
+        const s = Math.min(430 / m.width, 573 / m.height);
+        const px = Math.floor((430 - m.width * s) / 2), py = Math.floor((573 - m.height * s) / 2);
+        const pads = [];
+        if (px > 14) pads.push(diff(175, 306, 169 + px - 6, 867), diff(599 - px + 6, 306, 593, 867));
+        if (py > 14) pads.push(diff(175, 306, 593, 300 + py - 6), diff(175, 873 - py + 6, 593, 867));
+        rows.push({ id: f.garment.id, w: info.width, pads, head: diff(200, 90, 568, 290), garment: diff(300, 500, 468, 700) });
+      }
+    }
+    const fmt = (r) => `${r.id} pad=${r.pads.map((d) => d.toFixed(1))} head=${r.head.toFixed(1)} garment=${r.garment.toFixed(0)}`;
+    check("T13 mock result: padded areas show the photo, not black bars (6 garments)", rows.length === 6 && rows.every((r) => r.w === 768 && r.pads.length >= 2 && r.pads.every((d) => d < 8)), rows.map(fmt).join(" | "));
+    check("T13 mock result: head area unchanged, garment is really drawn", rows.every((r) => r.head < 8 && r.garment > 10));
+  } catch (e) {
+    check("T13", false, String(e).slice(0, 300));
+  }
+
+  // ---------- T12 a second server: old leftovers purged at start, live wording, key not exposed ----------
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "giftfit-t12-"));
+  let srv;
+  try {
+    const file = path.join(tmp, "old.db");
+    const old = createClient({ url: `file:${file}` });
+    await old.execute("PRAGMA journal_mode=WAL");
+    await old.execute("CREATE TABLE mock_images (id TEXT PRIMARY KEY, bytes BLOB NOT NULL, created_at INTEGER NOT NULL)");
+    await old.execute({ sql: "INSERT INTO mock_images VALUES('img_old',?,1)", args: [marked] });
+    const has = () => ["", "-wal", "-journal"].some((s) => fs.existsSync(file + s) && fs.readFileSync(file + s).includes(MARK));
+    const hadIt = has();
+    old.close();
+    const port = await new Promise((r) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
+    const KEY = "clothsy_live_SENTINEL_T12";
+    srv = spawn(process.execPath, [path.join(__dirname, "../node_modules/next/dist/bin/next"), "start", "-H", "127.0.0.1", "-p", String(port)], {
+      cwd: path.join(__dirname, ".."), stdio: "ignore",
+      env: { ...process.env, CLOTHSY_MODE: "live", CLOTHSY_API_KEY: KEY, CLOTHSY_BASE_URL: "http://127.0.0.1:9", DATABASE_URL: `file:${file}`, DATABASE_AUTH_TOKEN: "", GIFTFIT_TEST_HOOKS: "0" },
+    });
+    const B = `http://127.0.0.1:${port}`;
+    for (let i = 0; i < 60; i++) { if (await req.get(B + "/").then((r) => r.ok(), () => false)) break; await sleep(500); }
+    for (let i = 0; i < 20 && has(); i++) await sleep(250); // no gift request yet: the start-up sweep does it
+    const purged = !has();
+    const check2 = createClient({ url: `file:${file}` });
+    const table = (await check2.execute("SELECT name FROM sqlite_master WHERE name='mock_images'")).rows.length;
+    check2.close();
+    check("T12 photos left by the old version are purged at server start (table and file bytes)", hadIt && purged && table === 0, `before=${hadIt} bytesLeft=${!purged} oldTable=${table}`);
+    const made = await (await req.post(`${B}/api/gifts`, { data: { garmentIds: SHORT, recipientName: "Priya", giverName: "Tharun" } })).json();
+    const p = await phoneCtx.newPage();
+    const served = [];
+    p.on("response", (r) => served.push(r.text().catch(() => "")));
+    await p.goto(B + made.recipientPath);
+    const live = await p.locator('[data-testid="retention"]').innerText();
+    const card = await p.locator('[data-testid="recipient"]').innerText();
+    await p.waitForTimeout(500);
+    const all = (await Promise.all(served)).join("\n") + (await p.content());
+    await p.close();
+    check("T12 live mode: consent text names Clothsy AI and 35 days, no demo wording", /goes only to the try-on service \(Clothsy AI\)/.test(live) && /35 days/.test(live) && /24 hours/.test(live) && /an AI makes a try-on preview/.test(card) && !/Demo mode|10 minutes|not a real AI/.test(card));
+    check("T12 live mode: the key is not in anything sent to the page", all.length > 1000 && !all.includes("SENTINEL") && !all.includes("CLOTHSY_API_KEY"), `${all.length} chars searched`);
+  } catch (e) {
+    check("T12", false, String(e).slice(0, 300));
+  } finally {
+    if (srv) { srv.kill(); await new Promise((r) => (srv.exitCode !== null || srv.signalCode ? r() : srv.once("exit", r))); }
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 
   // ---------- T2d poll after expiry -> "this fitting has expired", no bytes ----------

@@ -1,4 +1,5 @@
 import { all, one, run } from "@/lib/db";
+import { existsSync, readFileSync } from "node:fs";
 import { mockCredits, setConfig } from "@/lib/mock-clothsy";
 
 // Test-only hooks. Refused unless GIFTFIT_TEST_HOOKS=1 and not in mock-less live mode.
@@ -34,6 +35,19 @@ export async function POST(req: Request) {
       const cols = [...(await all("PRAGMA table_info(gifts)")), ...(await all("PRAGMA table_info(fittings)"))];
       return Response.json({ columns: cols.map((c) => (c as unknown as { name: string }).name) });
     }
+    case "photos": {
+      // Person photos still held: rows for one gift, rows in all, and which database files
+      // (main, WAL, rollback journal) still contain the marker bytes put in the test photo.
+      const col = b.kind === "g" ? "giver_token" : "recipient_token";
+      const n = await one<{ n: number }>(`SELECT COUNT(*) AS n FROM mock_uploads WHERE kind='person' AND gift_id=(SELECT id FROM gifts WHERE ${col}=?)`, [b.token ?? ""]);
+      const total = await one<{ n: number }>("SELECT COUNT(*) AS n FROM mock_uploads WHERE kind='person'");
+      const file = (process.env.DATABASE_URL || "file:./data/giftfit.db").replace(/^file:/, "");
+      const inFiles = ["", "-wal", "-journal"].filter((s) => existsSync(file + s) && readFileSync(file + s).includes(String(b.marker)));
+      return Response.json({ rows: Number(n!.n), total: Number(total!.n), inFiles: inFiles.map((s) => s || "db"), fileFound: existsSync(file) });
+    }
+    case "age-photo":
+      await run("UPDATE mock_uploads SET created_at=created_at-? WHERE kind='person' AND gift_id=(SELECT id FROM gifts WHERE recipient_token=?)", [b.ms, b.token]);
+      return Response.json({ ok: true });
     default:
       return Response.json({ code: "BAD_OP" }, { status: 400 });
   }
