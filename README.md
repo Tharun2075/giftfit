@@ -2,11 +2,9 @@
 
 **Live demo: https://giftfit-27k1.onrender.com** (mock try-on mode: it never calls Clothsy AI, and the result is a garment picture laid on the photo below the chin, or beside the photo when no face is found; open `/demo` to play both phones on one screen). Free hosting: the first visit after 15 idle minutes takes about a minute to wake, and demo gifts reset when the server sleeps.
 
-**Giftfit is a gifting app built on the Clothsy AI virtual try-on API** (HackTheFashion Global'26, track: Try-On Commerce). The giver shortlists up to three pieces and sends a link. The recipient says yes on their own phone (18+), takes one selfie, and Clothsy AI tries every piece on them. They tap a favourite, and the giver sees the try-ons and the pick before paying. The gift moment moves from "I hope it fits" to "they already chose it". The giver sees the finished try-on pictures, never the selfie file.
+**Giftfit is a gifting app built on the Clothsy AI virtual try-on API** (HackTheFashion Global'26, track: Try-On Commerce). The giver shortlists up to three pieces and sends a link. The recipient says yes on their own phone (18+), takes one selfie, and Clothsy AI tries every piece on them. They tap a favourite, and the giver sees the try-ons and the pick before paying. The giver gets an answer from the person who will wear it. The giver sees the finished try-on pictures, never the selfie file.
 
-In a CivicScience survey published on 7 January 2026, 35% of those who received a holiday gift said they had "made a return or exchange, or plan to do so soon". Incorrect size or fit was the leading reason (19%) ([CivicScience](https://civicscience.com/over-one-third-of-holiday-gift-receivers-plan-to-return-or-exchange-at-least-one-gift-this-year/)).
-
-Impact: clothing and accessories are the most unwanted gift category (43%) ([Finder, 2024](https://www.finder.com/banking/unwanted-gifts)). Giftfit lets the recipient choose the piece and see the fit before anyone pays.
+**Why:** ask your brother what he wants for his birthday and he says, "Anything's fine." Send him a photo of a shirt and he says, "Nice." He has never seen himself in it. Giftfit lets him look before you buy. It costs some of the surprise, and it does not check size: the giver still has to.
 
 Try-on by Clothsy AI
 
