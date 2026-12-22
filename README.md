@@ -73,7 +73,7 @@ A gift costs **1 to 3 Clothsy try-ons** (one per shortlisted piece). Rejected ph
 
 ## Request log of a test run (mock mode: no call reached Clothsy AI)
 
-Each gift has its own log page at `/log?token=<gift token>` ([screenshot](docs/request-log.png)). The excerpts below are pasted from that log for three test gifts in the browser suite, with `CLOTHSY_MODE=mock` and `MOCK_LATENCY_MS=5000` (times in UTC). The log stores no image ids, no photos and no result links (the download is logged as `/result-download`).
+Each gift has its own log page at `/log?token=<gift token>` ([screenshot](docs/request-log.png)). The excerpts below (taken before the overshirt's title was shortened) are pasted from that log for three test gifts in the browser suite, with `CLOTHSY_MODE=mock` and `MOCK_LATENCY_MS=5000` (times in UTC). The log stores no image ids, no photos and no result links (the download is logged as `/result-download`).
 
 T1: three pieces. The four `POST /images` are the selfie, once, and the three garment pictures. Then three parallel try-ons, each with `consent: true` and its own key. The stand-in finishes them one at a time, 4.5 s apart:
 

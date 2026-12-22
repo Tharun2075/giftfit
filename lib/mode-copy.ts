@@ -1,7 +1,7 @@
 // Every on-screen text that is true in only one mode. The server sends the mode.
 // live: the photo goes to Clothsy AI, which makes the try-on; Giftfit only passes it through.
 // mock: Clothsy AI is never called; our stand-in holds the photo (mock_uploads in lib/db.ts)
-//       and lays a garment picture over it. Never claim AI, a fit or a speed here.
+//       and puts a garment picture on it, or beside it when no face is found. Never claim AI, a fit or a speed here.
 // Put any new claim about the photo, the pictures or the service in this file, for both modes.
 export type Mode = "mock" | "live";
 type Copy = {
@@ -20,6 +20,10 @@ type Copy = {
   speed: string;
   noCredit: string; // after a try-on that did not work
   resultOn: (name: string) => string;
+  /** Giver's heading before a pick; done: finished pictures. */
+  doneFor: (name: string, done: number) => string;
+  /** Recipient's heading when the gift is one piece. */
+  doneYou: (garment: string) => string;
   caption: string; // also burned into the picture
   file: string; // name of a saved picture
   alt: (name: string, garment: string) => string;
@@ -46,19 +50,21 @@ export const COPY: Record<Mode, Copy> = {
     speed: "Clothsy AI says most results are ready in under 30 seconds.",
     noCredit: " No credit was used.",
     resultOn: (name) => `On ${name}`,
+    doneFor: (name, done) => `${name} tried on ${done > 1 ? `${done} pieces` : "your pick"}`,
+    doneYou: (garment) => `You in the ${garment}`,
     caption: "AI try-on - fit, colour and drape may differ",
     file: "giftfit-ai-try-on.jpg",
     alt: (name, garment) => `AI-generated try-on preview of ${name} wearing the ${garment}. Fit, colour and drape may differ from the real garment.`,
   },
   mock: {
     site: "Gift clothes they have already tried on. Sample mode: pictures are made by a stand-in.",
-    footer: "Sample mode: try-on pictures are made by our stand-in, not by Clothsy AI. They show a garment picture laid over the photo, not how it would fit.",
+    footer: "Sample mode: try-on pictures are made by our stand-in, not by Clothsy AI. They show a garment picture on or beside the photo, not how it would fit.",
     log: "Sample mode: these calls go to our stand-in for the Clothsy AI API, not to Clothsy AI, and no real credit is used. Retries are included. Same Idempotency-Key on a retry means one try-on.",
-    how: (n) => `This is sample mode: you take one selfie, and we lay a picture of ${n > 1 ? "each piece" : "the piece"} over it. It is not a real AI try-on.`,
+    how: (n) => `This is sample mode: you take one selfie, and we put a picture of ${n > 1 ? "each piece" : "the piece"} on or beside it. It is not a real AI try-on.`,
     retention: (giver) => [
       "Sample mode: your selfie is not sent to Clothsy AI. A stand-in on Giftfit's own server holds it while your pictures are made.",
       "Your selfie is deleted as soon as the pictures are finished or the fitting stops, and always within 10 minutes.",
-      `The finished pictures show your photo with the clothes laid over it. ${giver} sees those pictures, not the selfie file.`,
+      `The finished pictures show your photo with a picture of the clothes on or beside it. ${giver} sees those pictures, not the selfie file.`,
       "The finished pictures are kept for 24 hours, then deleted. You can delete them sooner.",
       "Giftfit never uses your photo for training.",
     ],
@@ -69,9 +75,11 @@ export const COPY: Record<Mode, Copy> = {
     working: "making...",
     speed: "The sample pictures appear here when they are ready.",
     noCredit: "",
-    resultOn: (name) => `Laid over ${name}'s photo`,
+    resultOn: (name) => `Shown with ${name}'s photo`,
+    doneFor: (name, done) => `${name}'s sample ${done > 1 ? "pictures are" : "picture is"} ready`,
+    doneYou: () => "Your sample picture is ready",
     caption: "Sample picture, not a real try-on",
     file: "giftfit-sample-picture.jpg",
-    alt: (name, garment) => `Sample picture: the ${garment} laid over the photo ${name} sent. Not a real try-on.`,
+    alt: (name, garment) => `Sample picture: the ${garment} shown with the photo ${name} sent. Not a real try-on.`,
   },
 };

@@ -36,7 +36,7 @@ export function GiftWatch({ token }: { token: string }) {
       {gift.state === "rejected" && <div className="card"><h2>{name} is retaking the photo</h2><p className="muted">The last photo did not give a try-on, so we asked for a new one.</p></div>}
       {gift.state === "done" && (
         <div className="stack">
-          <h2>{picked ? `${name} picked the ${picked.garment.title.toLowerCase()}` : gift.pick === "none" ? `${name} passed on these` : `${name} tried on ${done.length > 1 ? `${done.length} pieces` : "your pick"}`}</h2>
+          <h2>{picked ? `${name} picked the ${picked.garment.title.toLowerCase()}` : gift.pick === "none" ? `${name} passed on these` : COPY[gift.mode].doneFor(name, done.length)}</h2>
           <p className="note" data-testid="pick-status">
             {picked ? `${name}'s pick` : gift.pick === "none" ? "None felt right, so nothing to buy. You could pick something else." : `Waiting for ${name} to pick a favourite.`}
           </p>

@@ -6,7 +6,7 @@ import { COPY, type Mode } from "./mode-copy";
 // Clothsy writes an XMP AI label into every result, but any re-encode (ours
 // included) drops it. So we burn a visible caption into the pixels and write our
 // own XMP with the IPTC digital source type before storing the image.
-// The mock is no AI output: it is two pictures laid together, so it gets its own label.
+// The mock is no AI output: it is two pictures put together, so it gets its own label.
 // band: caption height as a share of the picture width. The sample caption is larger, because
 // it is the only mark on the picture that says it is no real try-on.
 const LABEL: Record<Mode, { source: string; tool: string; credit: string; text: string; band: number }> = {
@@ -21,7 +21,7 @@ const LABEL: Record<Mode, { source: string; tool: string; credit: string; text: 
     source: "compositeCapture",
     tool: "Giftfit sample mode",
     credit: "Giftfit",
-    text: "Sample picture: a garment photo laid over a person's photo. Not a real try-on, not made by Clothsy AI.",
+    text: "Sample picture: a garment photo placed on or beside a person's photo. Not a real try-on, not made by Clothsy AI.",
     band: 0.11,
   },
 };

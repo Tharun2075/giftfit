@@ -123,7 +123,7 @@ export function RecipientFlow({ token }: { token: string }) {
 
       {gift.state === "done" && (
         <div className="stack">
-          <h2 data-step tabIndex={-1}>{n > 1 ? "Which one is you?" : `You in the ${gift.shortlist[0].title.toLowerCase()}`}</h2>
+          <h2 data-step tabIndex={-1}>{n > 1 ? "Which one is you?" : copy.doneYou(gift.shortlist[0].title.toLowerCase())}</h2>
           <p className="note" data-testid="pick-status">
             {typeof gift.pick === "number" ? `You picked the ${gift.fittings.find((f) => f.idx === gift.pick)?.garment.title.toLowerCase()}. ${gift.giverName} can see it.` : gift.pick === "none" ? `You passed on these. ${gift.giverName} sees that none felt right.` : `Tap your favourite. ${gift.giverName} sees these pictures and your pick.`}
           </p>
