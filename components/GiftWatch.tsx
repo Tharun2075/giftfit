@@ -1,4 +1,5 @@
 "use client";
+import { COPY } from "@/lib/mode-copy";
 import { useState } from "react";
 import { usePoll } from "./usePoll";
 import { ProgressStrip } from "./ProgressStrip";
@@ -31,7 +32,7 @@ export function GiftWatch({ token }: { token: string }) {
         </div>
       )}
       {gift.state === "consented" && <div className="card"><h2>{name} said yes</h2><p className="muted">Waiting for {name}&apos;s selfie...</p></div>}
-      {gift.state === "fitting" && <ProgressStrip gift={gift} skew={skew.current} who={`Trying ${n > 1 ? `${n} pieces` : "it"} on ${name}`} />}
+      {gift.state === "fitting" && <ProgressStrip gift={gift} skew={skew.current} who={name} />}
       {gift.state === "rejected" && <div className="card"><h2>{name} is retaking the photo</h2><p className="muted">The last photo did not give a try-on, so we asked for a new one.</p></div>}
       {gift.state === "done" && (
         <div className="stack">
@@ -43,11 +44,11 @@ export function GiftWatch({ token }: { token: string }) {
             {done.map((f, i) => (
               <div key={f.idx} className={`pickcard${picked?.idx === f.idx ? " picked" : ""}`} data-testid={`giver-fit-${f.idx}`}>
                 {picked?.idx === f.idx && <span className="badge" data-testid="picked-badge">{name}&apos;s pick</span>}
-                <ResultReveal fit={f} recipientName={name} delay={i * 0.12} />
+                <ResultReveal fit={f} mode={gift.mode} recipientName={name} delay={i * 0.12} />
               </div>
             ))}
           </div>
-          {missed.map((f) => <p key={f.idx} className="note">The {f.garment.title.toLowerCase()} could not be tried on. No credit was used for it.</p>)}
+          {missed.map((f) => <p key={f.idx} className="note">The {f.garment.title.toLowerCase()} could not be tried on.{COPY[gift.mode].noCredit}</p>)}
           {picked && <div className="row"><button className="btn" data-testid="wrap">Wrap it ({picked.garment.price})</button></div>}
           <p className="note">These results disappear 24 hours after they were made.</p>
         </div>

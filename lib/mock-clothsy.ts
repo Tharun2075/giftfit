@@ -190,7 +190,14 @@ async function mockResultBytes(id: string): Promise<Buffer> {
   const p = await one<{ bytes: ArrayBuffer }>("SELECT bytes FROM mock_uploads WHERE id=?", [job.person_image_id]);
   const g = await one<{ bytes: ArrayBuffer }>("SELECT bytes FROM mock_uploads WHERE id=?", [job.garment_image_id]);
   if (!p || !g) throw new Error("mock upload is gone"); // the gift closed and took its photo with it
-  const person = await sharp(Buffer.from(p.bytes)).resize(768, 1024, { fit: "cover" }).toBuffer();
+  // Whole head in frame, never stretched. Taller than 3:4: keep the top, crop the feet end.
+  // Wider than 3:4: keep the whole photo and pad below in the page colour (BRAND.lock light.bg).
+  const src = Buffer.from(p.bytes);
+  const { width, height } = (await sharp(src).metadata()).autoOrient;
+  const person = await sharp(src)
+    .autoOrient()
+    .resize(768, 1024, { fit: width / height > 768 / 1024 ? "contain" : "cover", position: "top", background: "#FAF6F1" })
+    .toBuffer();
   // PNG, not the input's JPEG: JPEG has no alpha, so the clear padding would turn into black bars.
   const garment = await sharp(Buffer.from(g.bytes))
     .resize(430, 573, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })

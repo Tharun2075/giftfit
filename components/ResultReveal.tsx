@@ -1,11 +1,12 @@
 "use client";
 import { useEffect, useRef } from "react";
 import gsap from "gsap";
-import type { FittingView } from "./types";
+import type { FittingView, GiftView } from "./types";
+import { COPY } from "@/lib/mode-copy";
 
 // The one signature effect: a tissue-paper fold lifts off each result (<600 ms).
 // With prefers-reduced-motion the tissue is simply removed.
-export function ResultReveal({ fit, recipientName, delay = 0 }: { fit: FittingView; recipientName: string; delay?: number }) {
+export function ResultReveal({ fit, mode, recipientName, delay = 0 }: { fit: FittingView; mode: GiftView["mode"]; recipientName: string; delay?: number }) {
   const tissue = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = tissue.current;
@@ -31,11 +32,11 @@ export function ResultReveal({ fit, recipientName, delay = 0 }: { fit: FittingVi
       </figure>
       <div className="pairarrow" aria-hidden="true">{"\u2192"}</div>
       <figure className="result" style={{ margin: 0 }} data-testid="result">
-        <div className="pairlabel" style={{ padding: "6px 12px 0" }}>On {recipientName}</div>
+        <div className="pairlabel" style={{ padding: "6px 12px 0" }}>{COPY[mode].resultOn(recipientName)}</div>
         <img src={fit.result.src} alt={fit.result.alt} data-testid="result-img" />
         <div className="tissue" ref={tissue} aria-hidden="true">for {recipientName}</div>
         <figcaption className="caption" data-testid="caption">
-          AI try-on - fit, colour and drape may differ.{fit.fitSeconds ? ` Fitted in ${fit.fitSeconds} s.` : ""}
+          {COPY[mode].caption}.{mode === "live" && fit.fitSeconds ? ` Fitted in ${fit.fitSeconds} s.` : ""}
         </figcaption>
       </figure>
     </div>

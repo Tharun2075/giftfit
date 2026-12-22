@@ -1,0 +1,73 @@
+// Every on-screen text that is true in only one mode. The server sends the mode.
+// live: the photo goes to Clothsy AI, which makes the try-on; Giftfit only passes it through.
+// mock: Clothsy AI is never called; our stand-in holds the photo (mock_uploads in lib/db.ts)
+//       and lays a garment picture over it. Never claim AI, a fit or a speed here.
+// Put any new claim about the photo, the pictures or the service in this file, for both modes.
+export type Mode = "mock" | "live";
+type Copy = {
+  site: string; // page description
+  footer: string;
+  log: string;
+  how: (n: number) => string;
+  /** Keep the 10 minutes in step with PHOTO_LIMIT_MS in lib/gifts.ts. */
+  retention: (giver: string) => string[];
+  closed: string;
+  expired: string;
+  waiting: (n: number, who: string) => string;
+  steps: [string, string, string, string];
+  working: string;
+  speed: string;
+  noCredit: string; // after a try-on that did not work
+  resultOn: (name: string) => string;
+  caption: string; // also burned into the picture
+  alt: (name: string, garment: string) => string;
+};
+
+export const COPY: Record<Mode, Copy> = {
+  live: {
+    site: "Gift clothes they have already tried on. AI try-on by Clothsy AI.",
+    footer: "Try-on by Clothsy AI. Every result is AI-generated: fit, colour and drape may differ from the real garment.",
+    log: "Every call Giftfit makes to the Clothsy AI API, retries included. Same Idempotency-Key on a retry means one try-on and at most one credit.",
+    how: (n) => `You take one selfie; an AI makes a try-on preview${n > 1 ? " of each piece" : ""}.`,
+    retention: () => [
+      "Your selfie goes only to the try-on service (Clothsy AI). Giftfit does not store it, and the giver never sees it.",
+      "The try-on service deletes uploaded photos automatically within 35 days.",
+      "The result is kept for 24 hours, then deleted. You can delete it sooner.",
+      "Giftfit never uses your photo for training.",
+    ],
+    closed: "Giftfit kept no copy of the photo you sent. The try-on service deletes it within 35 days.",
+    expired: "Any results were deleted. Giftfit keeps no copy of your photo; the try-on service deletes uploads within 35 days.",
+    waiting: (n, who) => `Trying ${n > 1 ? `${n} pieces` : "it"} on ${who}`,
+    steps: ["Photo received", "Fitting the garments", "Settling the drape", "Adding the AI label"],
+    working: "fitting...",
+    // Source: clothsyai.fabricvton.com/docs/api, "Most results are ready in under 30 seconds."
+    speed: "Clothsy AI says most results are ready in under 30 seconds.",
+    noCredit: " No credit was used.",
+    resultOn: (name) => `On ${name}`,
+    caption: "AI try-on - fit, colour and drape may differ",
+    alt: (name, garment) => `AI-generated try-on preview of ${name} wearing the ${garment}. Fit, colour and drape may differ from the real garment.`,
+  },
+  mock: {
+    site: "Gift clothes they have already tried on. Sample mode: pictures are made by a stand-in.",
+    footer: "Sample mode: try-on pictures are made by our stand-in, not by Clothsy AI. They show a garment picture laid over the photo, not how it would fit.",
+    log: "Sample mode: these calls go to our stand-in for the Clothsy AI API, not to Clothsy AI, and no real credit is used. Retries are included. Same Idempotency-Key on a retry means one try-on.",
+    how: (n) => `This is sample mode: you take one selfie, and we lay a picture of ${n > 1 ? "each piece" : "the piece"} over it. It is not a real AI try-on.`,
+    retention: (giver) => [
+      "Sample mode: your selfie is not sent to Clothsy AI. A stand-in on Giftfit's own server holds it while your pictures are made.",
+      "Your selfie is deleted as soon as the pictures are finished or the fitting stops, and always within 10 minutes.",
+      `The finished pictures show your photo with the clothes laid over it. ${giver} sees those pictures, not the selfie file.`,
+      "The finished pictures are kept for 24 hours, then deleted. You can delete them sooner.",
+      "Giftfit never uses your photo for training.",
+    ],
+    closed: "The photo you sent has been deleted.",
+    expired: "Any photo you sent and any finished pictures have been deleted.",
+    waiting: (n) => (n > 1 ? `Making ${n} sample pictures` : "Making a sample picture"),
+    steps: ["Photo received", "Laying the clothes over it", "Making the pictures", "Adding the sample label"],
+    working: "making...",
+    speed: "The sample pictures appear here when they are ready.",
+    noCredit: "",
+    resultOn: (name) => `Laid over ${name}'s photo`,
+    caption: "Sample picture, not a real try-on",
+    alt: (name, garment) => `Sample picture: the ${garment} laid over the photo ${name} sent. Not a real try-on.`,
+  },
+};

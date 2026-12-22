@@ -50,11 +50,11 @@ export function GiverForm() {
       <div className="two">
         <div>
           <label htmlFor="rn">Their first name</label>
-          <input id="rn" type="text" required maxLength={40} value={recipientName} onChange={(e) => setRecipientName(e.target.value)} placeholder="Priya" autoComplete="off" />
+          <input id="rn" type="text" required maxLength={40} value={recipientName} onChange={(e) => setRecipientName(e.target.value)} placeholder="Arjun" autoComplete="off" />
         </div>
         <div>
           <label htmlFor="gn">Your name (shown to them)</label>
-          <input id="gn" type="text" maxLength={40} value={giverName} onChange={(e) => setGiverName(e.target.value)} placeholder="Tharun" autoComplete="off" />
+          <input id="gn" type="text" maxLength={40} value={giverName} onChange={(e) => setGiverName(e.target.value)} placeholder="Maya" autoComplete="off" />
         </div>
       </div>
       {error && <p className="error" role="alert">{error}</p>}

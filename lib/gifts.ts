@@ -4,6 +4,7 @@ import type { InValue } from "@libsql/client";
 import { all, db, one, run } from "./db";
 import { client, errCode, garmentImageId, mode, resultBytes, scrubUrls } from "./clothsy";
 import { burnCaption } from "./caption";
+import { COPY } from "./mode-copy";
 import { garmentById, type Garment } from "./garments";
 
 // Gift state machine. A gift is one recipient, one consent, one selfie and a
@@ -410,7 +411,7 @@ async function advanceFitting(g: Gift, f: Fitting, now: number) {
     if (t.status === "success" && t.resultUrl) {
       let captioned: Buffer;
       try {
-        captioned = await burnCaption(await resultBytes(t.resultUrl, { giftId: g.id }));
+        captioned = await burnCaption(await resultBytes(t.resultUrl, { giftId: g.id }), mode());
       } catch (e) {
         // resultUrl gone (404/expired) or unreadable: never leave the fitting stuck.
         await fcas(f, "rejected", {
@@ -423,7 +424,7 @@ async function advanceFitting(g: Gift, f: Fitting, now: number) {
       const garment = garmentById(f.garment_id)!;
       await fcas(f, "done", {
         result_jpeg: captioned,
-        result_alt: `AI-generated try-on preview of ${g.recipient_name} wearing the ${garment.title}. Fit, colour and drape may differ from the real garment.`,
+        result_alt: COPY[mode()].alt(g.recipient_name, garment.title),
         fit_seconds: Math.round((now - f.started_at) / 100) / 10,
       });
       return;

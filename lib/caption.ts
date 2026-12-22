@@ -1,12 +1,27 @@
 import "server-only";
 import sharp from "sharp";
 
-export const CAPTION = "AI try-on - fit, colour and drape may differ";
+import { COPY, type Mode } from "./mode-copy";
 
 // Clothsy writes an XMP AI label into every result, but any re-encode (ours
 // included) drops it. So we burn a visible caption into the pixels and write our
 // own XMP with the IPTC digital source type before storing the image.
-const XMP = `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
+// The mock is no AI output: it is two pictures laid together, so it gets its own label.
+const LABEL: Record<Mode, { source: string; tool: string; credit: string; text: string }> = {
+  live: {
+    source: "compositeWithTrainedAlgorithmicMedia",
+    tool: "Giftfit with Clothsy AI",
+    credit: "Clothsy AI",
+    text: "AI-generated virtual try-on preview made with Clothsy AI. Fit, colour and drape may differ from the real garment.",
+  },
+  mock: {
+    source: "compositeCapture",
+    tool: "Giftfit sample mode",
+    credit: "Giftfit",
+    text: "Sample picture: a garment photo laid over a person's photo. Not a real try-on, not made by Clothsy AI.",
+  },
+};
+const xmp = (m: Mode) => `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <x:xmpmeta xmlns:x="adobe:ns:meta/">
  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
   <rdf:Description rdf:about=""
@@ -14,16 +29,16 @@ const XMP = `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
     xmlns:xmp="http://ns.adobe.com/xap/1.0/"
     xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/"
     xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/"
-    Iptc4xmpExt:DigitalSourceType="http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia"
-    xmp:CreatorTool="Giftfit with Clothsy AI"
-    photoshop:Credit="Clothsy AI">
-   <dc:description><rdf:Alt><rdf:li xml:lang="x-default">AI-generated virtual try-on preview made with Clothsy AI. Fit, colour and drape may differ from the real garment.</rdf:li></rdf:Alt></dc:description>
+    Iptc4xmpExt:DigitalSourceType="http://cv.iptc.org/newscodes/digitalsourcetype/${LABEL[m].source}"
+    xmp:CreatorTool="${LABEL[m].tool}"
+    photoshop:Credit="${LABEL[m].credit}">
+   <dc:description><rdf:Alt><rdf:li xml:lang="x-default">${LABEL[m].text}</rdf:li></rdf:Alt></dc:description>
   </rdf:Description>
  </rdf:RDF>
 </x:xmpmeta>
 <?xpacket end="w"?>`;
 
-export async function burnCaption(input: Buffer): Promise<Buffer> {
+export async function burnCaption(input: Buffer, m: Mode): Promise<Buffer> {
   const base = sharp(input).rotate().resize({ width: 768, withoutEnlargement: false });
   const meta = await base.clone().toBuffer({ resolveWithObject: true });
   const w = meta.info.width;
@@ -34,12 +49,12 @@ export async function burnCaption(input: Buffer): Promise<Buffer> {
   const svg = Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${band}">
       <rect width="${w}" height="${band}" fill="#16120F" fill-opacity="0.82"/>
-      <text x="${w / 2}" y="${band / 2 + fs * 0.35}" font-family="Geist, Helvetica, Arial, sans-serif" font-size="${fs}" fill="#FFFFFF" text-anchor="middle">${CAPTION}</text>
+      <text x="${w / 2}" y="${band / 2 + fs * 0.35}" font-family="Geist, Helvetica, Arial, sans-serif" font-size="${fs}" fill="#FFFFFF" text-anchor="middle">${COPY[m].caption}</text>
     </svg>`,
   );
   return sharp(meta.data)
     .composite([{ input: svg, left: 0, top: h - band }])
     .jpeg({ quality: 88, mozjpeg: true })
-    .withXmp(XMP)
+    .withXmp(xmp(m))
     .toBuffer();
 }

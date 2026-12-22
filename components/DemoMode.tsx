@@ -14,7 +14,7 @@ export function DemoMode() {
     setBusy(true);
     setErr(null);
     try {
-      const r = await fetchRetry("/api/gifts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ garmentIds: ["printed-tunic", "white-mandarin-shirt", "burgundy-wrap-top"], recipientName: "Priya", giverName: "Tharun" }) }, setWaking);
+      const r = await fetchRetry("/api/gifts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ garmentIds: ["white-mandarin-shirt", "grey-overshirt", "leather-jacket"], recipientName: "Arjun", giverName: "Maya" }) }, setWaking);
       const j = await r.json();
       if (!r.ok) throw new Error("bad");
       setPaths({ g: j.giverPath, r: j.recipientPath });
@@ -27,22 +27,22 @@ export function DemoMode() {
     return (
       <div className="stack narrow">
         <h1>Demo mode</h1>
-        <p className="hero-sub">You play both people: Tharun shortlisted three pieces for Priya. Accept as Priya, add one photo, pick a favourite, and watch the results and the pick land on Tharun&apos;s screen.</p>
+        <p className="hero-sub">You play both people: Maya shortlisted three pieces for Arjun. Accept as Arjun, add one photo, pick a favourite, and watch the results and the pick land on Maya&apos;s screen.</p>
         <button className="btn block" onClick={start} disabled={busy} data-testid="demo-start">{busy ? (waking ? WAKING : "Setting up...") : "Start the demo"}</button>
         {err && <p className="note" role="status" data-testid="demo-err">{err}</p>}
-        <p className="note">Use a photo of yourself (adults only). Under 60 seconds end to end.</p>
+        <p className="note">Use a photo of yourself (adults only).</p>
       </div>
     );
   return (
     <div>
       <p className="note"><a href={`/log?token=${paths.g.split("/").pop()}`} target="_blank" rel="noopener">Request log for this gift</a></p>
       <div className="tabs" role="tablist">
-        <button role="tab" aria-selected={tab === "r"} onClick={() => setTab("r")}>Priya&apos;s phone</button>
-        <button role="tab" aria-selected={tab === "g"} onClick={() => setTab("g")}>Tharun&apos;s phone</button>
+        <button role="tab" aria-selected={tab === "r"} onClick={() => setTab("r")}>Arjun&apos;s phone</button>
+        <button role="tab" aria-selected={tab === "g"} onClick={() => setTab("g")}>Maya&apos;s phone</button>
       </div>
       <div className="frames">
-        <iframe title="Tharun's phone (giver)" src={paths.g} style={{ display: tab === "g" ? "block" : "none" }} />
-        <iframe title="Priya's phone (recipient)" src={paths.r} style={{ display: tab === "r" ? "block" : "none" }} />
+        <iframe title="Maya's phone (giver)" src={paths.g} style={{ display: tab === "g" ? "block" : "none" }} />
+        <iframe title="Arjun's phone (recipient)" src={paths.r} style={{ display: tab === "r" ? "block" : "none" }} />
       </div>
     </div>
   );

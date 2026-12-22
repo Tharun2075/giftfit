@@ -1,10 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { GiftView } from "./types";
+import { COPY } from "@/lib/mode-copy";
 
-const STEPS = ["Photo received", "Fitting the garments", "Settling the drape", "Adding the AI label"];
-
-// The masked wait: live seconds, a step strip, one row per shortlisted garment
+// The masked wait: live seconds (live mode only, the mock delay is our own setting), a step strip, one row per shortlisted garment
 // (fitting / ready / could not), and rotating garment facts.
 export function ProgressStrip({ gift, skew, who }: { gift: GiftView; skew: number; who: string }) {
   const [now, setNow] = useState(() => Date.now());
@@ -12,6 +11,7 @@ export function ProgressStrip({ gift, skew, who }: { gift: GiftView; skew: numbe
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
+  const copy = COPY[gift.mode];
   const secs = gift.fitStartedAt ? Math.max(0, Math.floor((now + skew - gift.fitStartedAt) / 1000)) : 0;
   const step = secs < 3 ? 0 : secs < 12 ? 1 : secs < 22 ? 2 : 3;
   const ready = gift.fittings.filter((f) => f.state !== "fitting").length;
@@ -23,14 +23,14 @@ export function ProgressStrip({ gift, skew, who }: { gift: GiftView; skew: numbe
   return (
     <section className="strip" aria-live="polite" data-testid="progress">
       <div className="strip-head">
-        <strong>{who}</strong>
-        <span className="strip-secs" data-testid="secs">{secs} s</span>
+        <strong data-step tabIndex={-1}>{copy.waiting(total, who)}</strong>
+        {gift.mode === "live" && <span className="strip-secs" data-testid="secs">{secs} s</span>}
       </div>
       <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label="Fitting progress">
         <i style={{ width: `${pct}%` }} />
       </div>
       <div className="steps">
-        {STEPS.map((s, i) => (
+        {copy.steps.map((s, i) => (
           <span key={s} className={i < step ? "done" : i === step ? "on" : ""}>{i < step ? "✓ " : ""}{s}</span>
         ))}
       </div>
@@ -39,7 +39,7 @@ export function ProgressStrip({ gift, skew, who }: { gift: GiftView; skew: numbe
           {gift.fittings.map((f) => (
             <li key={f.idx} className={f.state}>
               <span>{f.garment.title}</span>
-              <span className="mono">{f.state === "fitting" ? "fitting..." : f.state === "done" ? "✓ ready" : "could not"}</span>
+              <span className="mono">{f.state === "fitting" ? copy.working : f.state === "done" ? "✓ ready" : "could not"}</span>
             </li>
           ))}
         </ul>
@@ -49,7 +49,7 @@ export function ProgressStrip({ gift, skew, who }: { gift: GiftView; skew: numbe
         <div>
           <div className="fact">{g.title}</div>
           <div className="note">{fact}</div>
-          <div className="note">{total > 1 ? `${total} try-ons run side by side; ` : ""}most take 15 to 30 seconds.</div>
+          <div className="note">{total > 1 ? `${total} pieces run side by side. ` : ""}{copy.speed}</div>
         </div>
       </div>
     </section>
