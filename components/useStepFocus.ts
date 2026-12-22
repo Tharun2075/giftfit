@@ -16,7 +16,12 @@ export function useStepFocus(step: string | null) {
     if (first || !h) return;
     if (window.parent === window || document.hasFocus()) h.focus({ preventScroll: true });
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    window.scrollTo({ top: Math.max(0, h.getBoundingClientRect().top + window.scrollY - 16), behavior: still ? "auto" : "smooth" });
+    // Stop on a clean edge: the very top when the heading shows there anyway (or the page is too
+    // short to bring it up), so the site header is never cut in half. Otherwise just above the heading.
+    const box = h.getBoundingClientRect();
+    const y = box.top + window.scrollY;
+    const short = y - 16 > document.documentElement.scrollHeight - window.innerHeight && y + box.height <= window.innerHeight;
+    window.scrollTo({ top: y < window.innerHeight / 3 || short ? 0 : y - 16, behavior: still ? "auto" : "smooth" });
   }, [step]);
   return root;
 }

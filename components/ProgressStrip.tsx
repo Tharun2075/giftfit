@@ -13,10 +13,13 @@ export function ProgressStrip({ gift, skew, who }: { gift: GiftView; skew: numbe
   }, []);
   const copy = COPY[gift.mode];
   const secs = gift.fitStartedAt ? Math.max(0, Math.floor((now + skew - gift.fitStartedAt) / 1000)) : 0;
-  const step = secs < 3 ? 0 : secs < 12 ? 1 : secs < 22 ? 2 : 3;
   const ready = gift.fittings.filter((f) => f.state !== "fitting").length;
   const total = gift.fittings.length || gift.shortlist.length;
-  const pct = Math.min(96, Math.max((secs / 30) * 100, (ready / total) * 100));
+  const steps = copy.steps(gift.fittings.filter((f) => f.state === "done").length, total);
+  // Clothsy reports no progress, so live steps are timed. The stand-in's are real: photo in, then each piece.
+  const live = gift.mode === "live";
+  const step = !live ? steps.length - 1 : secs < 3 ? 0 : secs < 12 ? 1 : secs < 22 ? 2 : 3;
+  const pct = live ? Math.min(96, Math.max((secs / 30) * 100, (ready / total) * 100)) : ((1 + ready) / (1 + total)) * 100;
   const g = gift.shortlist[Math.floor(secs / 8) % gift.shortlist.length];
   const facts = [`Fabric: ${g.fabric}`, `Fit: ${g.fit}`, `Care: ${g.care}`, `Sizes: ${g.sizes}`, `Price: ${g.price}`];
   const fact = facts[Math.floor(secs / 4) % facts.length];
@@ -24,13 +27,13 @@ export function ProgressStrip({ gift, skew, who }: { gift: GiftView; skew: numbe
     <section className="strip" aria-live="polite" data-testid="progress">
       <div className="strip-head">
         <strong data-step tabIndex={-1}>{copy.waiting(total, who)}</strong>
-        {gift.mode === "live" && <span className="strip-secs" data-testid="secs">{secs} s</span>}
+        {live && <span className="strip-secs" data-testid="secs">{secs} s</span>}
       </div>
       <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} aria-label="Fitting progress">
         <i style={{ width: `${pct}%` }} />
       </div>
       <div className="steps">
-        {copy.steps.map((s, i) => (
+        {steps.map((s, i) => (
           <span key={s} className={i < step ? "done" : i === step ? "on" : ""}>{i < step ? "✓ " : ""}{s}</span>
         ))}
       </div>

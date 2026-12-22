@@ -14,7 +14,8 @@ type Copy = {
   closed: string;
   expired: string;
   waiting: (n: number, who: string) => string;
-  steps: [string, string, string, string];
+  /** ready: pieces finished so far. mock: name only what has really happened; the last one is now. */
+  steps: (ready: number, n: number) => string[];
   working: string;
   speed: string;
   noCredit: string; // after a try-on that did not work
@@ -38,7 +39,7 @@ export const COPY: Record<Mode, Copy> = {
     closed: "Giftfit kept no copy of the photo you sent. The try-on service deletes it within 35 days.",
     expired: "Any results were deleted. Giftfit keeps no copy of your photo; the try-on service deletes uploads within 35 days.",
     waiting: (n, who) => `Trying ${n > 1 ? `${n} pieces` : "it"} on ${who}`,
-    steps: ["Photo received", "Fitting the garments", "Settling the drape", "Adding the AI label"],
+    steps: () => ["Photo received", "Fitting the garments", "Settling the drape", "Adding the AI label"],
     working: "fitting...",
     // Source: clothsyai.fabricvton.com/docs/api, "Most results are ready in under 30 seconds."
     speed: "Clothsy AI says most results are ready in under 30 seconds.",
@@ -62,7 +63,7 @@ export const COPY: Record<Mode, Copy> = {
     closed: "The photo you sent has been deleted.",
     expired: "Any photo you sent and any finished pictures have been deleted.",
     waiting: (n) => (n > 1 ? `Making ${n} sample pictures` : "Making a sample picture"),
-    steps: ["Photo received", "Laying the clothes over it", "Making the pictures", "Adding the sample label"],
+    steps: (ready, n) => ["Photo received", n > 1 ? "Making the pictures" : "Making the picture", ...(ready > 0 ? [`${ready} of ${n} ready`] : [])],
     working: "making...",
     speed: "The sample pictures appear here when they are ready.",
     noCredit: "",

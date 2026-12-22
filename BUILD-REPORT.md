@@ -2,13 +2,15 @@
 
 ## Photo privacy and mock picture fix (2026-12-22)
 
-57/57 checks pass on the production build (mock adapter), plus tsc, next build and brand-check.
+62/62 checks pass on the production build (mock adapter), plus tsc, next build and brand-check.
 - Correction to the notes below: "never stored by Giftfit" was wrong in mock mode. The mock wrote every selfie to our mock_images table and nothing deleted it. Selfies are now deleted when the gift leaves `fitting`, within 10 minutes at the latest, and old leftovers are purged at server start (T11, T12).
 - The consent, declined and expired texts now depend on the mode sent by the server.
-- Mock pictures no longer have black bars (T13).
+- Mock pictures are now a paper-doll collage: an opaque cut-out with a white edge and a small shadow, below the chin, never bent to the body (T13; the test fails on the old see-through rendering).
+- The stand-in finishes a shortlist one piece at a time (4.5 s apart), and the mock wait strip shows only what has happened. Live steps still follow the clock, because Clothsy reports no progress.
+- Results the recipient deleted are called deleted on both screens.
 - Every text that is true in only one mode (footer, page description, log intro, wait steps, speed, credits, captions, alt text, XMP label) is now chosen by mode in `lib/mode-copy.ts` (T12, T14). The caption and label notes below describe live mode.
 - "15 to 30 seconds" and "Under 60 seconds end to end" are gone: neither had a source.
-- Each new step's heading comes into view and takes the focus; mock pictures keep the whole head; the demo is Maya's gift to Arjun (T14).
+- Each new step's heading comes into view and takes the focus; mock pictures keep the whole head; the demo is Maya's gift of the white shirt, overshirt and grey linen henley to Arjun (T14).
 - "Not deployed" below was true on 2026-12-14. The app has since been hosted in mock mode (README).
 
 ## v0.2b (round 2b, 2026-12-14)
@@ -50,7 +52,7 @@ Full output: test-results/e2e.out (gitignored, with screenshots t1-giver.png, t1
 `sbx browse --url http://192.168.1.2:PORT` failed: the box cannot reach the host (ERR_ADDRESS_UNREACHABLE). `sbx serve` would need Linux builds of sharp/libsql, and the box has no internet. So, as the brief allows, I fell back to `own-browser start htf-build` (headless) and stopped it afterwards. sbx did not exit 4; the failure was a network problem.
 
 ## What is mocked
-- Clothsy API: lib/mock-clothsy.ts, an in-process fetch with the published HTTP shape. It covers /images, /tryons (key format, idempotent replay, consent check, credits, fault queue), GET /tryons/:id (pending, then success after MOCK_LATENCY_MS, charged once) and /account. The result picture is a garment-over-person composite tagged "MOCK RENDER".
+- Clothsy API: lib/mock-clothsy.ts, an in-process fetch with the published HTTP shape. It covers /images, /tryons (key format, idempotent replay, consent check, credits, fault queue), GET /tryons/:id (pending, then success after MOCK_LATENCY_MS, charged once) and /account. The result picture is a garment-over-person composite (since 2026-12-22: `lib/sticker.ts`, captioned "Sample picture, not a real try-on").
 - The real SDK (clothsy-ai 0.1.1) runs in both modes, so retries, timeouts and headers are the vendor's code. Switching to live: `CLOTHSY_MODE=live` + `CLOTHSY_API_KEY` (server env only). Live mode has NOT been run yet (no key).
 - Fault injection and expiry for tests: /api/test, enabled only when GIFTFIT_TEST_HOOKS=1 and not live.
 - Wrap it (checkout) is a button with no store behind it.
@@ -77,7 +79,7 @@ Full output: test-results/e2e.out (gitignored, with screenshots t1-giver.png, t1
 - PITFALLS.md was written after the data layer, not before the build (the brief asked for before).
 - Retention: IDEA says "30 d shared look / 90 d adult review", but the Clothsy docs only say uploads are deleted within 35 days and results last 24 h. The app shows the docs' numbers. The docs say nothing about vendor training, so the app only promises "no training by Giftfit".
 - The Clothsy docs disagree on the poll limit (60/min per account vs 30/min per try-on). We poll at most once per 2.5 s per gift.
-- The grievance contact is info@thatched.ai.
+- The grievance contact is the address in the page footer (app/layout.tsx).
 
 ## Top 3 gaps against SCORE-SHEET
 1. Technological Implementation (9 needs a measured p50 under 40 s over 10 fittings): no live run yet. When the key lands, run 10 live fittings and put p50 on /log and in the README.

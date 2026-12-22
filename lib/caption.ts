@@ -7,18 +7,22 @@ import { COPY, type Mode } from "./mode-copy";
 // included) drops it. So we burn a visible caption into the pixels and write our
 // own XMP with the IPTC digital source type before storing the image.
 // The mock is no AI output: it is two pictures laid together, so it gets its own label.
-const LABEL: Record<Mode, { source: string; tool: string; credit: string; text: string }> = {
+// band: caption height as a share of the picture width. The sample caption is larger, because
+// it is the only mark on the picture that says it is no real try-on.
+const LABEL: Record<Mode, { source: string; tool: string; credit: string; text: string; band: number }> = {
   live: {
     source: "compositeWithTrainedAlgorithmicMedia",
     tool: "Giftfit with Clothsy AI",
     credit: "Clothsy AI",
     text: "AI-generated virtual try-on preview made with Clothsy AI. Fit, colour and drape may differ from the real garment.",
+    band: 0.075,
   },
   mock: {
     source: "compositeCapture",
     tool: "Giftfit sample mode",
     credit: "Giftfit",
     text: "Sample picture: a garment photo laid over a person's photo. Not a real try-on, not made by Clothsy AI.",
+    band: 0.11,
   },
 };
 const xmp = (m: Mode) => `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
@@ -43,7 +47,7 @@ export async function burnCaption(input: Buffer, m: Mode): Promise<Buffer> {
   const meta = await base.clone().toBuffer({ resolveWithObject: true });
   const w = meta.info.width;
   const h = meta.info.height;
-  const band = Math.round(w * 0.075);
+  const band = Math.round(w * LABEL[m].band);
   const fs = Math.round(band * 0.42);
   // Colours: BRAND.lock light.ink band, light.surface text.
   const svg = Buffer.from(

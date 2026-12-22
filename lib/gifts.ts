@@ -256,7 +256,7 @@ export async function erase(t: string) {
   // Retry the CAS if a poll moved the gift between our read and our write.
   for (let cur: Gift | null = g, i = 0; cur && i < 5; cur = await byId(g.id), i++) {
     if (cur.state === "expired") return cur;
-    const next = await closeGift(cur, "expired", { person_image_id: null, needs_review: null });
+    const next = await closeGift(cur, "expired", { person_image_id: null, needs_review: null, reject_code: "ERASED" });
     if (next) return next;
   }
   return byId(g.id);
@@ -506,6 +506,7 @@ export async function view(g: Gift, kind: "g" | "r") {
     fitSeconds: g.fit_seconds,
     serverNow: Date.now(),
     expiresAt: g.expires_at,
+    erased: g.state === "expired" && g.reject_code === "ERASED", // deleted by the recipient, not timed out
     rejectCode: g.state === "rejected" ? g.reject_code : null,
     rejectReason: g.state === "rejected" ? (kind === "r" ? g.reject_reason : "The photo needs a retake.") : null,
     pick: g.pick === null ? null : g.pick === "none" ? "none" : Number(g.pick),

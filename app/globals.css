@@ -96,7 +96,7 @@ footer .wrap { padding-top: 18px; font-size: 0.82rem; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
 /* Shortlist (round 2) */
-.fitlist { list-style: none; margin: 10px 16px 0; padding: 0; display: grid; gap: 4px; }
+.fitlist { list-style: none; margin: 10px 16px 14px; padding: 0; display: grid; gap: 4px; }
 .fitlist li { display: flex; justify-content: space-between; gap: 8px; font-size: 0.9rem; color: var(--muted); }
 .fitlist li.done { color: var(--ink); }
 .fitlist li.rejected { color: var(--muted); text-decoration: line-through; }

@@ -54,7 +54,7 @@ export function GiftWatch({ token }: { token: string }) {
         </div>
       )}
       {gift.state === "declined" && <div className="card"><h2>{name} passed on this one</h2><p className="muted">You could pick something else.</p></div>}
-      {gift.state === "expired" && <div className="card" data-testid="expired"><h2>This fitting has expired</h2><p className="muted">Results are kept for 24 hours, links for 7 days.</p></div>}
+      {gift.state === "expired" && <div className="card" data-testid="expired"><h2>{gift.erased ? "These results were deleted" : "This fitting has expired"}</h2><p className="muted">{gift.erased ? `${name} deleted them. Nobody can open them any more.` : "Results are kept for 24 hours, links for 7 days."}</p></div>}
       {gift.state !== "created" && <p className="note"><a href={`/log?token=${token}`}>Request log for this gift</a></p>}
     </div>
   );

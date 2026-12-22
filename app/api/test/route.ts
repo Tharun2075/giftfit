@@ -48,6 +48,9 @@ export async function POST(req: Request) {
     case "age-photo":
       await run("UPDATE mock_uploads SET created_at=created_at-? WHERE kind='person' AND gift_id=(SELECT id FROM gifts WHERE recipient_token=?)", [b.ms, b.token]);
       return Response.json({ ok: true });
+    case "no-cutout": // the stand-in finds a cut-out by the garment title it was sent
+      await run("UPDATE mock_jobs SET title='A piece without a cut-out' WHERE id IN (SELECT job_id FROM fittings WHERE gift_id=(SELECT id FROM gifts WHERE recipient_token=?))", [b.token]);
+      return Response.json({ ok: true });
     default:
       return Response.json({ code: "BAD_OP" }, { status: 400 });
   }

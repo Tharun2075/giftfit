@@ -145,7 +145,7 @@ export function RecipientFlow({ token }: { token: string }) {
       )}
 
       {gift.state === "declined" && <div className="card" data-testid="declined"><h2 data-step tabIndex={-1}>No problem</h2><p className="muted">You passed on this one. {gift.attempt > 0 ? copy.closed : "No photo was taken."}</p></div>}
-      {gift.state === "expired" && <div className="card" data-testid="expired"><h2 data-step tabIndex={-1}>This fitting has expired</h2><p className="muted">{copy.expired}</p></div>}
+      {gift.state === "expired" && <div className="card" data-testid="expired"><h2 data-step tabIndex={-1}>{gift.erased ? "Your results were deleted" : "This fitting has expired"}</h2><p className="muted">{gift.erased ? copy.closed : copy.expired}</p></div>}
       {msg && <p className="error" role="alert" data-testid="msg">{msg}</p>}
     </div>
   );

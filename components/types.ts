@@ -21,6 +21,7 @@ export type GiftView = {
   fitSeconds: number | null;
   serverNow: number;
   expiresAt: number;
+  erased: boolean;
   rejectCode: string | null;
   rejectReason: string | null;
   pick: number | "none" | null;

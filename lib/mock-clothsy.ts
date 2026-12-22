@@ -1,7 +1,7 @@
 import "server-only";
-import sharp from "sharp";
 import { randomUUID } from "node:crypto";
 import { one, run } from "./db";
+import { paperDoll } from "./sticker";
 
 // In-process stand-in for https://api.clothsyai.fabricvton.com/api/v1, shaped to
 // the published docs (2026-12-14): POST /images (multipart `file`, 201 {id, expiresAt}),
@@ -80,6 +80,9 @@ function isImage(b: Uint8Array): boolean {
 }
 
 const latency = () => Number(process.env.MOCK_LATENCY_MS ?? 7000);
+// Pieces made from one photo finish one after another, further apart than the app polls
+// (POLL_GAP_MS in gifts.ts and usePoll.ts), so the wait screen can show each one arrive.
+const STAGGER_MS = 4500;
 
 export async function mockFetch(input: string | URL | Request, init: RequestInit = {}, ctx: UploadCtx = {}): Promise<Response> {
   const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
@@ -157,12 +160,14 @@ export async function mockFetch(input: string | URL | Request, init: RequestInit
 
   const m = path.match(/^\/tryons\/([\w-]+)$/);
   if (method === "GET" && m) {
-    const job = await one<{ id: string; status: string; created_at: number; charged: number; message: string | null }>(
-      "SELECT id,status,created_at,charged,message FROM mock_jobs WHERE id=?",
+    const job = await one<{ id: string; status: string; created_at: number; charged: number; message: string | null; before: number }>(
+      `SELECT id,status,created_at,charged,message,
+        (SELECT COUNT(*) FROM mock_jobs o WHERE o.person_image_id=j.person_image_id AND (o.created_at<j.created_at OR (o.created_at=j.created_at AND o.id<j.id))) AS before
+       FROM mock_jobs j WHERE id=?`,
       [m[1]],
     );
     if (!job) return err("NOT_FOUND");
-    if (job.status === "pending" && Date.now() - Number(job.created_at) >= latency()) {
+    if (job.status === "pending" && Date.now() - Number(job.created_at) >= latency() + Number(job.before) * STAGGER_MS) {
       // Charge exactly once, when the try-on finishes.
       const upd = await run("UPDATE mock_jobs SET status='success', charged=1 WHERE id=? AND status='pending'", [job.id]);
       if (upd.rowsAffected === 1) await setConfig("credits", String((await mockCredits()) - 1));
@@ -180,38 +185,15 @@ export async function mockFetch(input: string | URL | Request, init: RequestInit
   return err("NOT_FOUND");
 }
 
-/** The mock CDN's picture: a crude composite (garment over the person photo), clearly marked MOCK. */
+/** The mock CDN's picture: the garment as a flat sticker on the photo (lib/sticker.ts). */
 async function mockResultBytes(id: string): Promise<Buffer> {
-  const job = await one<{ person_image_id: string; garment_image_id: string }>(
-    "SELECT person_image_id, garment_image_id FROM mock_jobs WHERE id=?",
+  const job = await one<{ person_image_id: string; garment_image_id: string; title: string }>(
+    "SELECT person_image_id, garment_image_id, title FROM mock_jobs WHERE id=?",
     [id],
   );
   if (!job) throw new Error("mock result not found");
   const p = await one<{ bytes: ArrayBuffer }>("SELECT bytes FROM mock_uploads WHERE id=?", [job.person_image_id]);
   const g = await one<{ bytes: ArrayBuffer }>("SELECT bytes FROM mock_uploads WHERE id=?", [job.garment_image_id]);
   if (!p || !g) throw new Error("mock upload is gone"); // the gift closed and took its photo with it
-  // Whole head in frame, never stretched. Taller than 3:4: keep the top, crop the feet end.
-  // Wider than 3:4: keep the whole photo and pad below in the page colour (BRAND.lock light.bg).
-  const src = Buffer.from(p.bytes);
-  const { width, height } = (await sharp(src).metadata()).autoOrient;
-  const person = await sharp(src)
-    .autoOrient()
-    .resize(768, 1024, { fit: width / height > 768 / 1024 ? "contain" : "cover", position: "top", background: "#FAF6F1" })
-    .toBuffer();
-  // PNG, not the input's JPEG: JPEG has no alpha, so the clear padding would turn into black bars.
-  const garment = await sharp(Buffer.from(g.bytes))
-    .resize(430, 573, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
-    .ensureAlpha()
-    .png()
-    .toBuffer();
-  const tag = Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="40"><rect width="180" height="40" rx="6" fill="#16120F" fill-opacity="0.75"/><text x="90" y="26" font-family="Helvetica, Arial, sans-serif" font-size="16" fill="#FFFFFF" text-anchor="middle">MOCK RENDER</text></svg>`,
-  );
-  return sharp(person)
-    .composite([
-      { input: garment, left: 169, top: 300, blend: "multiply" },
-      { input: tag, left: 16, top: 16 },
-    ])
-    .jpeg({ quality: 88 })
-    .toBuffer();
+  return paperDoll(Buffer.from(p.bytes), Buffer.from(g.bytes), job.title);
 }

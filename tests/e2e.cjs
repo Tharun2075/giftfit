@@ -12,8 +12,8 @@ const { spawn } = require("child_process");
 const { createClient } = require("@libsql/client");
 const sharp = require("sharp");
 const ADMIN = process.env.ADMIN || "";
-const SHORT = ["white-mandarin-shirt", "grey-overshirt", "leather-jacket"]; // the /demo gift
-const OTHERS = ["printed-tunic", "grey-linen-henley", "burgundy-wrap-top"];
+const SHORT = ["white-mandarin-shirt", "grey-overshirt", "grey-linen-henley"]; // the /demo gift
+const OTHERS = ["printed-tunic", "leather-jacket", "burgundy-wrap-top"];
 
 const URL = (process.env.URL || "http://127.0.0.1:3000").replace(/\/$/, "");
 const OUT = process.env.OUT || "test-results";
@@ -487,35 +487,97 @@ async function scopedLog(req, tok) {
     check("T11 late photo", false, String(e).slice(0, 300));
   }
 
-  // ---------- T13 mock picture: no black bars, person untouched outside the garment box ----------
-  try {
-    const plain = await sharp(fixture).rotate().resize(768, 1024, { fit: "cover", position: "top" }).removeAlpha().raw().toBuffer();
-    const rows = [];
-    for (const ids of [SHORT, OTHERS]) {
-      const x = await fitted(ids);
-      const fin = await waitState(req, "r", x.r, ["done", "rejected"]);
-      for (const f of fin.fittings) {
-        const jpg = await (await req.get(URL + f.result.src)).body();
-        fs.writeFileSync(`${OUT}/t13-${f.garment.id}.jpg`, jpg);
-        const { data, info } = await sharp(jpg).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-        const diff = (x0, y0, x1, y1) => {
-          let s = 0, n = 0;
-          for (let y = y0; y < y1; y++) for (let xx = x0; xx < x1; xx++) for (let c = 0; c < 3; c++, n++) s += Math.abs(data[(y * info.width + xx) * 3 + c] - plain[(y * 768 + xx) * 3 + c]);
-          return s / n;
-        };
-        // Garment box: 430x573 at (169,300). Padding is what "contain" leaves free, 6 px in from the edges.
-        const m = await sharp(path.join(__dirname, "../public", f.garment.image)).metadata();
-        const s = Math.min(430 / m.width, 573 / m.height);
-        const px = Math.floor((430 - m.width * s) / 2), py = Math.floor((573 - m.height * s) / 2);
-        const pads = [];
-        if (px > 14) pads.push(diff(175, 306, 169 + px - 6, 867), diff(599 - px + 6, 306, 593, 867));
-        if (py > 14) pads.push(diff(175, 306, 593, 300 + py - 6), diff(175, 873 - py + 6, 593, 867));
-        rows.push({ id: f.garment.id, w: info.width, pads, head: diff(200, 90, 568, 290), garment: diff(300, 500, 468, 700) });
-      }
+  // ---------- T13 mock picture: a flat, opaque sticker below the chin, nothing else changed ----------
+  // Drawn person with a face the stand-in can find (r = half the face width). Not a real person.
+  const drawPerson = (w, h, cx, cy, r) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs><filter id="b"><feGaussianBlur stdDeviation="${r * 0.03}"/></filter></defs><rect width="${w}" height="${h}" fill="#5B6B7A"/><g filter="url(#b)" transform="translate(${cx} ${cy}) scale(${r / 100})">
+    <rect x="-230" y="190" width="460" height="1200" rx="80" fill="#6B6560"/><rect x="-45" y="90" width="90" height="120" fill="#6B6560"/><ellipse cy="-25" rx="112" ry="140" fill="#16120F"/>
+    <ellipse rx="96" ry="130" fill="#FAF6F1"/><ellipse rx="96" ry="130" fill="#6B6560" fill-opacity=".25"/><path d="M-96 -60 Q0 -110 96 -60 L90 -140 L-90 -140Z" fill="#16120F"/>
+    <g fill="#6B6560" fill-opacity=".6"><ellipse cx="-42" cy="-20" rx="30" ry="20"/><ellipse cx="42" cy="-20" rx="30" ry="20"/><ellipse cy="32" rx="22" ry="9"/></g>
+    <g fill="#16120F"><rect x="-66" y="-42" width="46" height="11" rx="5"/><rect x="20" y="-42" width="46" height="11" rx="5"/><ellipse cx="-42" cy="-16" rx="19" ry="10"/><ellipse cx="42" cy="-16" rx="19" ry="10"/><rect x="-32" y="62" width="64" height="12" rx="6"/></g></g></svg>`)).jpeg({ quality: 95 }).toBuffer();
+  const EDGE = 9; // lib/sticker.ts
+  /** Reads the finished picture only: finds the white cut line, then compares inside and outside it with the sources. */
+  async function readSticker(jpg, photo, chin, garmentFile) {
+    const { data, info } = await sharp(jpg).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    const W = info.width, H = info.height, at = (x, y) => (y * W + x) * 3;
+    const caption = H - Math.round(W * 0.11);
+    // Photo width in the picture: a close-up is made smaller, with page colour at both sides.
+    let m = 0; while (m < 200 && data[at(m, 8)] > 170) m++;
+    const pw = W - 2 * m;
+    const small = await sharp(photo).resize({ width: pw }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+    // The cut line is pure white; the page colour and every drawn colour are not.
+    const cols = new Array(W).fill(0), rows = new Array(H).fill(0);
+    for (let y = 0; y < caption; y++) for (let x = 0; x < W; x++) { const i = at(x, y); if (Math.abs(x - m) > 5 && Math.abs(x - m - pw) > 5 && Math.min(data[i], data[i + 1], data[i + 2]) >= 249) { cols[x]++; rows[y]++; } }
+    const x0 = cols.findIndex((n) => n > 3), x1 = cols.findLastIndex((n) => n > 3), y0 = rows.findIndex((n) => n > 3), y1 = rows.findLastIndex((n) => n > 3);
+    if (x0 < 0 || x1 - x0 < 60 || y1 - y0 < 60) return { ok: false, s: "no sticker found" };
+    const w = x1 - x0 + 1 - 2 * EDGE, h = y1 - y0 + 1 - 2 * EDGE;
+    // The source without its empty margin (a product photo has none).
+    const file = await sharp(garmentFile).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const FW = file.info.width, b = { l: FW, t: file.info.height, r: 0, b: 0 };
+    for (let y = 0; y < file.info.height; y++) for (let x = 0; x < FW; x++) if (file.data[(y * FW + x) * 4 + 3] > 127) { b.l = Math.min(b.l, x); b.r = Math.max(b.r, x); b.t = Math.min(b.t, y); b.b = Math.max(b.b, y); }
+    const src = { left: b.l, top: b.t, width: b.r - b.l + 1, height: b.b - b.t + 1 };
+    const shape = Math.abs(h / w / (src.height / src.width) - 1); // never warped
+    const cut = await sharp(garmentFile).ensureAlpha().extract(src).resize(w, h, { fit: "fill" }).raw().toBuffer();
+    const alpha = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : cut[(y * w + x) * 4 + 3]);
+    // Inside: the garment itself, fully opaque (8 px blocks, so weave and JPEG noise average out).
+    let inside = 0, blocks = 0;
+    for (let y = 0; y + 8 <= h; y += 8) for (let x = 0; x + 8 <= w; x += 8) {
+      const sum = [0, 0, 0]; let full = true;
+      for (let v = 0; v < 8 && full; v++) for (let u = 0; u < 8; u++) { if (alpha(x + u, y + v) < 250) { full = false; break; } const i = at(x0 + EDGE + x + u, y0 + EDGE + y + v), j = ((y + v) * w + x + u) * 4; for (let c = 0; c < 3; c++) sum[c] += data[i + c] - cut[j + c]; }
+      if (full) { inside += (Math.abs(sum[0]) + Math.abs(sum[1]) + Math.abs(sum[2])) / 192; blocks++; }
     }
-    const fmt = (r) => `${r.id} pad=${r.pads.map((d) => d.toFixed(1))} head=${r.head.toFixed(1)} garment=${r.garment.toFixed(0)}`;
-    check("T13 mock result: padded areas show the photo, not black bars (6 garments)", rows.length === 6 && rows.every((r) => r.w === 768 && r.pads.length >= 2 && r.pads.every((d) => d < 8)), rows.map(fmt).join(" | "));
-    check("T13 mock result: head area unchanged, garment is really drawn", rows.every((r) => r.head < 8 && r.garment > 10));
+    inside /= blocks;
+    // Cut line: distance of every pixel to the garment's outline (up to 14 px). All round, 5 to 6 px
+    // out must be white and 12 to 14 px out must not be: one even line, no gaps, no halo.
+    const P = 16, dw = w + 2 * P, dist = new Float32Array(dw * (h + 2 * P)).fill(99);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (alpha(x, y) < 128) continue;
+      dist[(y + P) * dw + x + P] = 0;
+      if (Math.min(alpha(x - 1, y), alpha(x + 1, y), alpha(x, y - 1), alpha(x, y + 1)) > 127) continue;
+      for (let v = -14; v <= 14; v++) for (let u = -14; u <= 14; u++) { const q = (y + P + v) * dw + x + P + u; dist[q] = Math.min(dist[q], Math.hypot(u, v)); }
+    }
+    let white = 0, tried = 0, far = 0, farTried = 0;
+    for (let y = -P; y < h + P; y++) for (let x = -P; x < w + P; x++) {
+      const d = dist[(y + P) * dw + x + P], X = x0 + EDGE + x, Y = y0 + EDGE + y;
+      if (X < 0 || X >= W || Y >= caption - 2) continue;
+      const i = at(X, Y), low = Math.min(data[i], data[i + 1], data[i + 2]);
+      if (d >= 5 && d <= 6) { tried++; if (low > 232) white++; }
+      if (d >= 12 && d <= 14) { farTried++; if (low >= 249) far++; }
+    }
+    // Outside the sticker and its shadow every pixel is still the photo or the page colour.
+    let worst = 0, changed = 0;
+    for (let y = 0; y < caption - 8; y++) for (let x = 0; x < W; x++) {
+      if ((x > x0 - 26 && x < x1 + 26 && y > y0 - 26 && y < y1 + 26) || Math.abs(x - m) < 6 || Math.abs(x - m - pw) < 6 || Math.abs(y - small.info.height) < 6) continue;
+      const inPhoto = x >= m && x < m + pw && y < small.info.height, j = (y * pw + x - m) * 3;
+      const d = [0, 1, 2].reduce((a, c) => a + Math.abs(data[at(x, y) + c] - (inPhoto ? small.data[j + c] : [250, 246, 241][c])), 0) / 3;
+      worst = Math.max(worst, d); if (d > 24) changed++;
+    }
+    // Caption: height of the white letters, in pixels of a 768 px wide picture.
+    let t0 = H, t1 = 0; for (let y = caption + 2; y < H; y++) for (let x = 0; x < W; x++) if (data[at(x, y)] > 200) { t0 = Math.min(t0, y); t1 = Math.max(t1, y); }
+    const letters = t1 - t0 + 1, chinY = chin * (pw / (await sharp(photo).metadata()).width);
+    const parts = { shape: shape < 0.02, inside: inside < 8, edge: white / tried > 0.98 && far / farTried < 0.05, outside: changed < 20, belowChin: y0 >= chinY, caption: letters >= 28 && letters < 60 };
+    const bad = Object.keys(parts).filter((k) => !parts[k]);
+    return { ok: W === 768 && H === 1024 && !bad.length, s: `${bad.length ? `BAD ${bad}: ` : ""}shape ${(shape * 100).toFixed(1)}% inside ${inside.toFixed(1)} edge white ${((100 * white) / tried).toFixed(1)}% (beyond it ${((100 * far) / farTried).toFixed(1)}%) changed outside ${changed} px, ${Math.round(y0 - chinY)} px below chin, letters ${letters} px` };
+  }
+  async function sampleOf(ids, photo, noCutout) {
+    const gft = await newGift(req, "Arjun", ids);
+    await act(gft.r, "consent", { consent: true, adult: true });
+    await req.post(`${URL}/api/gifts/r/${gft.r}/fit`, { multipart: { photo: { name: "me.jpg", mimeType: "image/jpeg", buffer: photo } }, timeout: 60000 });
+    if (noCutout) await hook(req, { op: "no-cutout", kind: "r", token: gft.r });
+    const fin = await waitState(req, "r", gft.r, ["done", "rejected"]);
+    const out = [];
+    for (const f of fin.fittings) { const jpg = await (await req.get(URL + f.result.src)).body(); fs.writeFileSync(`${OUT}/t13-${noCutout ? "no-cutout" : f.garment.id}.jpg`, jpg); out.push([f.garment, jpg]); }
+    return out;
+  }
+  try {
+    const pub = path.join(__dirname, "../public");
+    const standing = await drawPerson(900, 1200, 450, 330, 100), close = await drawPerson(900, 1200, 470, 560, 260);
+    const rows = [];
+    for (const [ids, photo, chin] of [[SHORT, standing, 460], [OTHERS, standing, 460], [["white-mandarin-shirt"], close, 898]])
+      for (const [g, jpg] of await sampleOf(ids, photo)) rows.push({ id: chin === 898 ? "close-up" : g.id, ...(await readSticker(jpg, photo, chin, `${pub}/cutouts/${g.id}.webp`)) });
+    check("T13 mock picture: opaque unwarped cut-out, even white edge, below the chin, nothing outside it changed, readable caption (6 garments, close-up)", rows.length === 7 && rows.every((r) => r.ok), rows.map((r) => `${r.id}: ${r.s}`).join(" | "));
+    const [[g, jpg]] = await sampleOf(["white-mandarin-shirt"], standing, true);
+    const card = await readSticker(jpg, standing, 460, pub + g.image);
+    check("T13 a garment without a cut-out becomes a photo card in the same place", card.ok, card.s);
   } catch (e) {
     check("T13", false, String(e).slice(0, 300));
   }
@@ -534,7 +596,7 @@ async function scopedLog(req, tok) {
       const at = async (want) => {
         await p.waitForSelector(`[data-testid="recipient"][data-state="${want}"]`, { timeout: 60000 });
         await p.waitForTimeout(1200);
-        seen.push(await p.evaluate(() => { const h = document.querySelector("[data-step]"), b = h.getBoundingClientRect(); return { text: h.textContent, top: Math.round(b.top), ok: b.top >= 0 && b.bottom < innerHeight / 2 && document.activeElement === h, y: Math.round(scrollY) }; }));
+        seen.push(await p.evaluate(() => { const h = document.querySelector("[data-step]"), b = h.getBoundingClientRect(); return { text: h.textContent, top: Math.round(b.top), ok: b.top >= 0 && b.bottom < innerHeight / 2 && document.activeElement === h, y: Math.round(scrollY), header: Math.round(document.querySelector("header.top").getBoundingClientRect().bottom) }; }));
       };
       const y0 = await p.evaluate(() => Math.round(scrollY));
       await p.click('[data-testid="consent"]');
@@ -543,11 +605,36 @@ async function scopedLog(req, tok) {
       await at("fitting");
       const wait = await p.locator('[data-testid="progress"]').innerText();
       if (motion === "reduce") check("T14 mock wait screen: no seconds, no speed claim, no AI wording", !/\d+ ?s\b|second|\bAI\b|Fitting the garments/i.test(wait) && /Making 3 sample pictures/.test(wait), wait.replace(/\s+/g, " ").slice(0, 160));
+      if (motion === "reduce") {
+        const gap = await p.evaluate(() => Math.round(document.querySelector(".facts").getBoundingClientRect().top - document.querySelector(".fitlist li:last-child").getBoundingClientRect().bottom));
+        check("T14 the last wait row does not touch the line below it", gap >= 10, `gap ${gap} px`);
+        // Every state the strip passes through: chips and bar must agree with the rows, one piece at a time.
+        const states = [];
+        for (const t0 = Date.now(); Date.now() - t0 < 60000; await p.waitForTimeout(150)) {
+          const now = await p.evaluate(() => { const s = document.querySelector('[data-testid="progress"]'); return s && { chips: [...s.querySelectorAll(".steps span")].map((e) => e.textContent), ready: s.querySelectorAll(".fitlist li.done").length, bar: +s.querySelector(".bar").getAttribute("aria-valuenow") }; });
+          if (!now) break;
+          if (JSON.stringify(now) !== JSON.stringify(states.at(-1))) states.push(now);
+        }
+        const want = [0, 1, 2].map((n) => ({ chips: ["✓ Photo received", n ? "✓ Making the pictures" : "Making the pictures", ...(n ? [`${n} of 3 ready`] : [])], ready: n, bar: 25 * (1 + n) }));
+        check("T14 mock wait strip: shows only real states, pieces turn ready one by one", JSON.stringify(states) === JSON.stringify(want), states.map((x) => `${x.chips.at(-1)} (${x.ready} rows, bar ${x.bar})`).join(" -> "));
+      }
       await at("done");
       await p.locator('[data-testid="erase"]').scrollIntoViewIfNeeded();
       await p.click('[data-testid="erase"]');
       await at("expired");
-      const how = await p.evaluate(() => window.__how);
+      const how = await p.evaluate(() => window.__how); // before the next page load clears it
+      const cut = seen.filter((x) => x.header > 0 && x.y > 0);
+      check(`T14 each step stops on a clean edge: site header whole or out of view (motion: ${motion})`, seen.length === 4 && !cut.length, seen.map((x) => `scroll ${x.y}, header ends ${x.header}`).join(" | "));
+      if (motion === "reduce") {
+        const mine = await p.locator('[data-testid="expired"]').innerText();
+        await p.goto(`${URL}/g/${gft.g}`);
+        const theirs = await p.locator('[data-testid="expired"]').innerText();
+        const old = await newGift(req, "Arjun", ["printed-tunic"]);
+        await hook(req, { op: "expire", kind: "r", token: old.r });
+        await p.goto(`${URL}/r/${old.r}`);
+        const timedOut = await p.locator('[data-testid="expired"]').innerText();
+        check("T14 deleted results are called deleted on both screens, a timed-out gift still says expired", /Your results were deleted/.test(mine) && /These results were deleted/.test(theirs) && !/expired/i.test(mine + theirs) && /has expired/.test(timedOut), [mine, theirs, timedOut].map((x) => x.replace(/\s+/g, " ")).join(" | "));
+      }
       check(`T14 each new step's heading is in view and focused (motion: ${motion})`, y0 > 200 && seen.length === 4 && seen.every((s) => s.ok) && how.length === 4 && how.every((b) => b === (motion === "reduce" ? "auto" : "smooth")), `start y=${y0}; ${seen.map((s) => `"${s.text}" top=${s.top}`).join(", ")}; ${how}`);
     } catch (e) {
       check(`T14 step focus (${motion})`, false, String(e).slice(0, 300));
@@ -602,7 +689,7 @@ async function scopedLog(req, tok) {
     await p.waitForSelector("iframe", { state: "attached" });
     const main = await p.locator("main").innerText();
     await p.close();
-    check("T14 /demo: Maya shortlists the shirt, overshirt and jacket for Arjun, no speed claim", body?.giverName === "Maya" && body?.recipientName === "Arjun" && JSON.stringify(body?.garmentIds) === JSON.stringify(SHORT) && /Maya shortlisted three pieces for Arjun/.test(intro) && !/Priya|Tharun|60 seconds/.test(intro + main), JSON.stringify(body));
+    check("T14 /demo: Maya shortlists the white shirt, overshirt and henley for Arjun, no speed claim", body?.giverName === "Maya" && body?.recipientName === "Arjun" && JSON.stringify(body?.garmentIds) === JSON.stringify(SHORT) && /Maya shortlisted three pieces for Arjun/.test(intro) && !/Priya|Tharun|60 seconds/.test(intro + main), JSON.stringify(body));
   } catch (e) {
     check("T14 demo", false, String(e).slice(0, 300));
   }
