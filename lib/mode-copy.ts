@@ -11,6 +11,8 @@ type Copy = {
   how: (n: number) => string;
   /** Keep the 10 minutes in step with PHOTO_LIMIT_MS in lib/gifts.ts. */
   retention: (giver: string) => string[];
+  /** Consent button: names every use of the photo that needs a yes. */
+  agree: (n: number) => string;
   closed: string;
   expired: string;
   kept: string; // under the finished pictures
@@ -48,6 +50,7 @@ export const COPY: Record<Mode, Copy> = {
       "Giftfit keeps the results for 24 hours, then deletes them. You can delete Giftfit's copy sooner.",
       "Giftfit itself never uses your photo for training.",
     ],
+    agree: (n) => `I am 18 or over, agree to try ${n > 1 ? "them" : "it"} on, and agree that Clothsy AI may train its AI on my photo and results`,
     closed: `Giftfit did not store your photo and has deleted any results it had. Clothsy AI may keep its copies for up to 90 days and use them to train its AI. ${ASK}`,
     expired: `Giftfit has deleted any results it had. If you sent a photo, Giftfit did not store it, but Clothsy AI may keep its copies for up to 90 days and use them to train its AI. ${ASK}`,
     kept: "Giftfit deletes the pictures after 24 hours.",
@@ -76,6 +79,7 @@ export const COPY: Record<Mode, Copy> = {
       "The finished pictures are kept for 24 hours, then deleted. You can delete them sooner.",
       "Giftfit never uses your photo for training.",
     ],
+    agree: (n) => `I am 18 or over and agree to try ${n > 1 ? "them" : "it"} on`,
     closed: "The photo you sent has been deleted.",
     expired: "Any photo you sent and any finished pictures have been deleted.",
     kept: "The pictures are deleted after 24 hours.",

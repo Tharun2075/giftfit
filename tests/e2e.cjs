@@ -899,6 +899,13 @@ async function scopedLog(req, tok) {
     }
     check("T12 file name of a saved picture: AI try-on for a live picture, sample picture for a mock one", names[0] === '200 inline; filename="giftfit-ai-try-on.jpg"' && names[1] === '200 inline; filename="giftfit-sample-picture.jpg"', names.join(" | "));
     const card = await p.locator('[data-testid="recipient"]').innerText();
+    const btn = (await p.locator('[data-testid="consent"]').innerText()).trim();
+    const mp = await phoneCtx.newPage();
+    const mg = await (await req.post(`${URL}/api/gifts`, { data: { garmentIds: SHORT, recipientName: "Arjun", giverName: "Maya" } })).json();
+    await mp.goto(URL + mg.recipientPath);
+    const btnMock = (await mp.locator('[data-testid="consent"]').innerText()).trim();
+    await mp.close();
+    check("T12 the consent button itself names AI training by Clothsy in live mode, and only there", btn === "I am 18 or over, agree to try them on, and agree that Clothsy AI may train its AI on my photo and results" && btnMock === "I am 18 or over and agree to try them on", `live="${btn}" mock="${btnMock}"`);
     const fits = () => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     const before = await p.locator('[data-testid="retention"]').evaluate((ul) => !!(ul.compareDocumentPosition(document.querySelector('[data-testid="consent"]')) & Node.DOCUMENT_POSITION_FOLLOWING));
     const wide = [await fits()];

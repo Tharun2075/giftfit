@@ -101,7 +101,7 @@ export function RecipientFlow({ token }: { token: string }) {
             <p>See {n > 1 ? "them" : "it"} on you before {gift.giverName} buys. {copy.how(n)} You pick a favourite, and {gift.giverName} sees the results and your pick.</p>
             <ul className="retention" data-testid="retention">{retention.map((l) => <li key={l}>{l}</li>)}</ul>
             <button className="btn block" disabled={busy} onClick={() => post("consent", JSON.stringify({ consent: true, adult: true }))} data-testid="consent">
-              I am 18 or over and agree to try {n > 1 ? "them" : "it"} on
+              {copy.agree(n)}
             </button>
             <button className="btn quiet block" disabled={busy} onClick={() => post("decline")} data-testid="decline">No thanks</button>
             <p className="note">Saying no is fine: {gift.giverName} only sees that you passed. No photo is taken.</p>

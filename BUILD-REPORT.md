@@ -2,7 +2,7 @@
 
 ## Photo privacy and mock picture fix (2026-12-22)
 
-88/88 checks pass on the production build (mock adapter; T16 uses live mode against a fake Clothsy), plus tsc, next build and brand-check.
+89/89 checks pass on the production build (mock adapter; T16 uses live mode against a fake Clothsy), plus tsc, next build and brand-check.
 - Correction to the notes below: "never stored by Giftfit" was wrong in mock mode. The mock wrote every selfie to our mock_images table and nothing deleted it. Selfies are now deleted when the gift leaves `fitting`, within 10 minutes at the latest, and old leftovers are purged at server start (T11, T12).
 - Declining or erasing during an upload or a retry wait now stops the try-ons that have not started. Before, live mode still started every paid try-on. The gift is checked right before each POST /tryons and each selfie upload, SDK retries included (T16: its 10 close cases fail on 6410e18).
 - Live-mode retention corrected: Clothsy's terms (section 5, read 2026-12-22) say 90 days and AI training, not only the 35 days in the images docs. The consent, declined, erased and expired texts now say so (T12). Mock texts are unchanged.
