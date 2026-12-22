@@ -1,4 +1,14 @@
-# BUILD REPORT - Giftfit v0.2b (round 2b, 2026-12-14)
+# BUILD REPORT - Giftfit
+
+## Photo privacy and mock picture fix (2026-12-22)
+
+49/49 checks pass on the production build (mock adapter), plus tsc, next build and brand-check.
+- Correction to the notes below: "never stored by Giftfit" was wrong in mock mode. The mock wrote every selfie to our mock_images table and nothing deleted it. Selfies are now deleted when the gift leaves `fitting`, within 10 minutes at the latest, and old leftovers are purged at server start (T11, T12).
+- The consent, declined and expired texts now depend on the mode sent by the server.
+- Mock pictures no longer have black bars (T13).
+- "Not deployed" below was true on 2026-12-14. The app has since been hosted in mock mode (README).
+
+## v0.2b (round 2b, 2026-12-14)
 
 Round 2b (security review of 84b3dcb): 31/31 browser checks pass, plus T8, tsc and brand-check.
 - The result download is logged as the fixed path /result-download; URLs are scrubbed from NETWORK_ERROR notes, error messages and needs_review (scrubUrls in lib/clothsy.ts). T9 now also checks that no log row or response holds a result URL or a gift token.

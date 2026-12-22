@@ -18,7 +18,7 @@ Note: written after the scaffold and data layer, before the UI and tests (order 
 | C9 | XMP AI label is stripped by any re-encode/resize; no visible watermark is offered | https://clothsyai.fabricvton.com/docs/api/ai-label | Unlabelled AI image after our caption step | Burn visible caption + alt text, and write our own XMP (IPTC DigitalSourceType compositeWithTrainedAlgorithmicMedia) via sharp `withXmp` | T1 caption check; T4 later |
 | C10 | Images: JPEG/PNG only, <= 4 MB; URLs must be public HTTPS, default port, no redirects, < 12 s | create-try-on "Rules for image URLs"; https://clothsyai.fabricvton.com/docs/api/images | IMAGE_DOWNLOAD_FAILED on localhost garment URLs; 413 on phone photos | Upload both person and garment via POST /images (free, id valid 24 h, cached 23 h for garments); browser shrinks selfie to 1600 px JPEG | T1 |
 | C11 | Uploaded img_ ids can be up to 600 chars and expire after 24 h | images page "Limits" | Truncated ids; INVALID_IMAGE_ID next day | TEXT columns; garment id cache refreshes 1 h before expiry | review |
-| C12 | Uploaded photos are kept by Clothsy up to 35 days; their shopper privacy notice does not cover API use | images page "Privacy and deletion" | Wrong retention promise on our page | Recipient page says "deleted automatically within 35 days" (IDEA's "30 d / 90 d" lines are not in the Clothsy docs; see BUILD-REPORT gaps) | T3 retention lines |
+| C12 | Uploaded photos are kept by Clothsy up to 35 days; their shopper privacy notice does not cover API use | images page "Privacy and deletion" | Wrong retention promise on our page | In live mode the recipient page says "deleted automatically within 35 days" (IDEA's "30 d / 90 d" lines are not in the Clothsy docs; see BUILD-REPORT gaps) | T12 (live wording), T1 (mock wording) |
 | C13 | Key must never reach a browser; NEXT_PUBLIC_ would inline it | https://clothsyai.fabricvton.com/docs/api/nextjs ; node_modules/next/dist/docs/app/guides/environment-variables.md | Key in client bundle = auto-fail | `import "server-only"` on every module that touches the SDK; no NEXT_PUBLIC_ var; SDK itself refuses to run in a browser | T8 |
 | C14 | Send `title` (<=120 chars) for better placement | create-try-on page | Worse fit | Garment title sent on every create | review |
 
@@ -57,3 +57,11 @@ Sources: R1=https://render.com/docs/free  R2=https://render.com/docs/web-service
 | D8 | Test hooks or a live key on the public site | own rule | Fault injection open to strangers / key spend | Env has only CLOTHSY_MODE=mock, LOG_ADMIN_TOKEN, NODE_VERSION; GIFTFIT_TEST_HOOKS and CLOTHSY_API_KEY unset; `/api/test` must answer refused | curl /api/test after deploy |
 | D9 | Public-repo deploy has no auto-deploy | R2 | Push does not update the site | `autoDeployTrigger: "off"`; redeploy with POST /v1/services/{id}/deploys | - |
 | D10 | Render terminates TLS; client IP only in X-Forwarded-For | R2 | Any per-IP limit sees one proxy IP | App has no per-IP limits today; do not add one keyed on the socket IP | review |
+
+## Photo handling (added 2026-12-22)
+
+| # | Pitfall | Source | Shows up as | Avoid | Test |
+|---|---|---|---|---|---|
+| P1 | A mock that plays the vendor's storage still stores real visitors' photos in our database | our own mock_images table | The page says "not stored" while the photo stays for good | Trigger in lib/db.ts deletes the photo when the gift leaves `fitting`; sweep() enforces the 9 minute limit; wording comes from lib/photo-copy.ts by mode | T11, T12 |
+| P2 | SQLite keeps deleted bytes in free pages and in the WAL; the libsql client pools connections, so a PRAGMA reaches only one of them | measured with a marker photo | A deleted photo can still be read from the file | `concurrency: 1`, `secure_delete=ON`, `journal_mode=DELETE`, VACUUM after purging the old table | T11 file search |
+| P3 | sharp `fit: contain` with a transparent background keeps the input format; JPEG drops the alpha | seen in the mock results | Black bars beside the garment | `.png()` before `.toBuffer()` | T13 |

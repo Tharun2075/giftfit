@@ -1,10 +1,10 @@
 # Giftfit
 
-**Live demo: https://giftfit-27k1.onrender.com** (mock try-on mode; open `/demo` to play both phones on one screen). Free hosting: the first visit after 15 idle minutes takes about a minute to wake, and demo gifts reset when the server sleeps.
+**Live demo: https://giftfit-27k1.onrender.com** (mock try-on mode: it never calls Clothsy AI, and the result is a garment picture laid over the photo; open `/demo` to play both phones on one screen). Free hosting: the first visit after 15 idle minutes takes about a minute to wake, and demo gifts reset when the server sleeps.
 
-**Giftfit is a gifting app built on the Clothsy AI virtual try-on API** (HackTheFashion Global'26, track: Try-On Commerce). The giver shortlists up to three pieces and sends a link. The recipient says yes on their own phone (18+), takes one selfie, and Clothsy AI tries every piece on them. They tap a favourite, and the giver sees the try-ons and the pick before paying. The gift moment moves from "I hope it fits" to "they already chose it". The giver never sees the selfie.
+**Giftfit is a gifting app built on the Clothsy AI virtual try-on API** (HackTheFashion Global'26, track: Try-On Commerce). The giver shortlists up to three pieces and sends a link. The recipient says yes on their own phone (18+), takes one selfie, and Clothsy AI tries every piece on them. They tap a favourite, and the giver sees the try-ons and the pick before paying. The gift moment moves from "I hope it fits" to "they already chose it". The giver sees the finished try-on pictures, never the selfie file.
 
-Over a third of holiday gift recipients (35%) return or exchange a gift; 51% of those returns are clothing and accessories, and wrong size or fit is the top reason ([CivicScience, Jan 2026](https://civicscience.com/over-one-third-of-holiday-gift-receivers-plan-to-return-or-exchange-at-least-one-gift-this-year/)).
+In a CivicScience survey published on 7 January 2026, 35% of those who received a holiday gift said they had "made a return or exchange, or plan to do so soon". Incorrect size or fit was the leading reason (19%) ([CivicScience](https://civicscience.com/over-one-third-of-holiday-gift-receivers-plan-to-return-or-exchange-at-least-one-gift-this-year/)).
 
 Impact: clothing and accessories are the most unwanted gift category (43%) ([Finder, 2024](https://www.finder.com/banking/unwanted-gifts)). Giftfit lets the recipient choose the piece and see the fit before anyone pays.
 
@@ -17,7 +17,7 @@ Try-on by Clothsy AI
 One gift is one row in `gifts` with a version number, plus one row per shortlisted piece in `fittings`. Every state change on either table is a compare-and-set, so two taps, two tabs or two devices can never start a second paid try-on. A fitting can only change while its gift is still fitting, and closing a gift (erase, expiry, decline) rejects open fittings and wipes results in one transaction, so a late result cannot reappear:
 
 ```ts
-// lib/gifts.ts:137 (gifts), lib/gifts.ts:146 (fittings), closeGift() lib/gifts.ts:157 (one transaction)
+// lib/gifts.ts: cas() (gifts), fcas() (fittings), closeGift() (one transaction)
 UPDATE gifts    SET state=?, version=version+1, ... WHERE id=? AND version=? AND state=?
 UPDATE fittings SET state=?, version=version+1, ... WHERE id=? AND version=? AND state=?
                 AND EXISTS(SELECT 1 FROM gifts WHERE id=fittings.gift_id AND state='fitting')
@@ -58,10 +58,12 @@ sequenceDiagram
     Note over S: caption + AI label (XMP) burned in, CAS fitting -> done
     Note over S: all pieces settled: gift -> done, selfie id dropped, 24 h expiry starts
     S-->>R: try-ons with "This one" / "None of these"
-    S-->>G: try-ons only (never the selfie)
+    S-->>G: try-ons only (never the selfie file)
     R->>S: POST pick
     S-->>G: "Priya's pick" badge, Wrap it
 ```
+
+In mock mode the "Clothsy AI API" column is a stand-in inside our own server, so the selfie is held in our database while the gift is fitting. A database trigger deletes it in the same transaction that moves the gift out of `fitting`, whichever route caused it (`lib/db.ts`).
 
 ![Recipient wait strip: three pieces fitting side by side](docs/recipient-wait.png)
 
@@ -126,10 +128,10 @@ Start the production build in mock mode with the test hooks on, then run the bro
     CLOTHSY_MODE=mock GIFTFIT_TEST_HOOKS=1 MOCK_LATENCY_MS=5000 LOG_ADMIN_TOKEN=<16+ chars> npx next start -p 3000
     URL=http://127.0.0.1:3000 ADMIN=<same token> node tests/e2e.cjs     # CDP_URL=http://127.0.0.1:<port> attaches to a running Chrome
 
-| Test | What it proves | Result (2026-12-14) |
+| Test | What it proves | Result (2026-12-22) |
 |---|---|---|
-| T1 | Giver shortlists 3 (a 4th is disabled). Recipient consents and sends one selfie. 3 POST /tryons, each `consent:true`, own key, 202. 3 results with caption and alt text on both screens. Recipient's pick shows on the giver screen. Result JPEG carries the XMP AI label. | PASS, 3 results in 8.5 s (mock latency 5 s) |
-| T2a | Two devices tap consent 44 ms apart and both upload: still exactly 3 POST /tryons and 3 charges for 3 pieces | PASS |
+| T1 | Giver shortlists 3 (a 4th is disabled). Recipient consents and sends one selfie. 3 POST /tryons, each `consent:true`, own key, 202. 3 results with caption and alt text on both screens. Recipient's pick shows on the giver screen. Result JPEG carries the XMP AI label. | PASS, 3 results in 10.7 s (mock latency 5 s) |
+| T2a | Two devices tap consent within 1 s and both upload: still exactly 3 POST /tryons and 3 charges for 3 pieces | PASS |
 | T2b | PERSON_PHOTO_REJECTED: retake prompt with the API reason, then a new key and 1 charge | PASS |
 | T2c | 429, 429, 202 on the same key: 1 charge, 1 credit spent | PASS |
 | T2d | After 24 h: "This fitting has expired", every result URL returns 410 with no image bytes | PASS |
@@ -139,13 +141,18 @@ Start the production build in mock mode with the test hooks on, then run the bro
 | T3 | Fit without consent gives 403 with zero Clothsy calls. Unticked 18+ is refused. The giver's JSON and URLs never expose the selfie or its id. | PASS |
 | T8 | Built with a sentinel key: 0 hits for the variable name or the value in `.next/static`, no `NEXT_PUBLIC_` anywhere | PASS (`CLOTHSY_API_KEY=clothsy_live_SENTINEL npx next build && grep -rl "CLOTHSY_API_KEY\|SENTINEL" .next/static` prints nothing) |
 | T9 | `/api/log` gives 404 for anonymous users, a wrong admin token or an unknown gift token. A gift token returns only that gift's rows. `x-admin-token` returns all gifts. No `img_`, no result URL and no gift token in any log response, and no result URL in any gift response. `/log` stays private without a token. | PASS |
+| T11 | The selfie is gone from the database after every ending: done (all 3 results still delivered), photo rejected, declined, erased, expired, every piece failed, abandoned past the limit (with and without other visits), erased during a slow download. The test counts rows and also searches the raw database files for marker bytes put in the photo. A photo sent to a closed gift is refused and not stored. | PASS |
+| T12 | A second server in live mode with a sentinel key and an old database: leftover photos from the first version are purged at start, the consent text is the live wording, and the key is not in anything sent to the page. No Clothsy call is made. | PASS |
+| T13 | Mock pictures of all 6 garments: the padded areas show the photo (no black bars), the head area is unchanged | PASS |
 
-32/32 browser checks pass, plus T8, `tsc --noEmit` and `brand-check`.
+49/49 checks pass, plus T8, `tsc --noEmit` and `brand-check`.
 
 ## Limits
 
-- **Mock vs live, honestly:** every test above ran against `lib/mock-clothsy.ts`, an in-process stand-in that follows Clothsy's published HTTP shape (status codes, error codes, Retry-After, idempotent replay, credits). The real `clothsy-ai` SDK runs in both modes, so the retries and headers are the vendor's own code. **Live mode has not been run yet**: it is one env switch (`CLOTHSY_MODE=live`, `CLOTHSY_API_KEY` in server env only). In the mock, results are a flat composite labelled "MOCK RENDER", not a real try-on.
-- **Retention (per Clothsy docs):** Clothsy deletes uploaded photos automatically within 35 days (images docs, "Privacy and deletion"), and try-on results are kept for 24 hours (clothsyai.fabricvton.com/privacy). Giftfit never stores the selfie. It keeps the image id only until the try-ons finish and keeps the captioned results for 24 hours. The recipient can delete them sooner. The recipient sees these lines before saying yes.
+- **Mock vs live, honestly:** every try-on in the tests above ran against `lib/mock-clothsy.ts`, an in-process stand-in that follows Clothsy's published HTTP shape (status codes, error codes, Retry-After, idempotent replay, credits). The real `clothsy-ai` SDK runs in both modes, so the retries and headers are the vendor's own code. **Live mode has not been run yet**: it is one env switch (`CLOTHSY_MODE=live`, `CLOTHSY_API_KEY` in server env only). In the mock, results are a flat composite labelled "MOCK RENDER", not a real try-on.
+- **The selfie in live mode:** it goes straight to Clothsy AI, and Giftfit does not store it. Giftfit keeps only the image id, until the try-ons finish. Clothsy deletes uploads "automatically, at the latest 35 days after upload" ([images docs](https://clothsyai.fabricvton.com/docs/api/images)).
+- **The selfie in mock mode (the hosted demo):** it is not sent to Clothsy AI. Our stand-in holds it in our own database while the gift is fitting. It is deleted when the pictures are finished, or when the photo is rejected, the gift is declined, erased or expired, or every piece fails. An abandoned fitting is stopped after 9 minutes, checked on every gift request, every 30 seconds and at server start, so the photo is gone within 10 minutes while the server runs. A local database file uses `secure_delete` and no WAL, so deleted photo bytes do not stay in the file. With a remote `DATABASE_URL` the provider decides how long deleted pages and backups last. The mock results show the photo with a garment laid over it.
+- **Results:** kept for 24 hours in both modes, then deleted. The recipient can delete them sooner. The recipient sees the lines for the current mode before saying yes.
 - **Consent:** adults only, opt-in. Consent and the 18+ statement are recorded server-side with a timestamp before any Clothsy call, and every POST /tryons sends `consent: true`. Nothing is pre-ticked, "No thanks" is one tap, and there is no fake urgency.
 - **Only the recipient's own photo.** The giver cannot upload anyone's picture, so there are no celebrity or third-party photos and no minors (the recipient attests 18+; the demo set is adults only).
 - **Daywear and outerwear only.** No undergarments and no swimwear.
@@ -153,7 +160,7 @@ Start the production build in mock mode with the test hooks on, then run the bro
 - **No biometric inference:** no body measurements, no emotion or attribute guesses, and no clinical or adaptive-garment claims.
 - **The key stays on the server:** every SDK module imports `server-only`, and T8 proves the key is not in the client bundle.
 - **Garment images** are 6 real Pexels-licence photos (credits in ASSETS.md and the footer).
-- **Not deployed** (localhost only). "Wrap it" has no store behind it.
+- **The hosted demo runs in mock mode** at https://giftfit-27k1.onrender.com. "Wrap it" has no store behind it.
 
 ## Run locally (mock adapter, no key needed)
 
@@ -169,6 +176,6 @@ Request log: open it from a gift page ("Request log for this gift"). The all-gif
     CLOTHSY_MODE=live
     CLOTHSY_API_KEY=clothsy_live_...   # server only; never NEXT_PUBLIC_
 
-Deploying to Vercel needs `DATABASE_URL=libsql://<db>.turso.io` and `DATABASE_AUTH_TOKEN` (Turso free tier): same SQL, same compare-and-set.
+Deploying to Vercel needs `DATABASE_URL=libsql://<db>.turso.io` and `DATABASE_AUTH_TOKEN` (Turso free tier): same SQL, same compare-and-set. A serverless host does not keep the 30 second timer running, so there the limit is checked on requests only.
 
 Pitfalls: PITFALLS.md. Assets and licences: ASSETS.md. Build notes: BUILD-REPORT.md.
