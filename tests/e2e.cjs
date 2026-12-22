@@ -1,7 +1,7 @@
 // Giftfit end-to-end tests T1, T2a-d, T3 against a running server (mock adapter).
 // Run: URL=http://host:port ADMIN=<LOG_ADMIN_TOKEN> node tests/e2e.cjs   (CDP_URL=http://... to attach to a running Chrome)
 // Needs the server started with GIFTFIT_TEST_HOOKS=1, CLOTHSY_MODE=mock and LOG_ADMIN_TOKEN=<same as ADMIN>.
-// Covers T1 (3-garment shortlist, two phones), T2a-g, T3, T9-T13. T8 is a build grep (see README).
+// Covers T1 (3-garment shortlist, two phones), T2a-g, T3, T9-T14. T8 is a build grep (see README).
 // T11-T12 read the database files, so run this on the same machine as the server. T12 starts its own live-mode server.
 const { chromium } = require("playwright");
 const fs = require("fs");
@@ -12,7 +12,8 @@ const { spawn } = require("child_process");
 const { createClient } = require("@libsql/client");
 const sharp = require("sharp");
 const ADMIN = process.env.ADMIN || "";
-const SHORT = ["printed-tunic", "white-mandarin-shirt", "burgundy-wrap-top"];
+const SHORT = ["white-mandarin-shirt", "grey-overshirt", "leather-jacket"]; // the /demo gift
+const OTHERS = ["printed-tunic", "grey-linen-henley", "burgundy-wrap-top"];
 
 const URL = (process.env.URL || "http://127.0.0.1:3000").replace(/\/$/, "");
 const OUT = process.env.OUT || "test-results";
@@ -42,8 +43,8 @@ async function hook(req, body) {
   const r = await req.post(`${URL}/api/test`, { data: body });
   return r.json();
 }
-async function newGift(req, name = "Priya", garmentIds = ["printed-tunic"]) {
-  const r = await req.post(`${URL}/api/gifts`, { data: { garmentIds, recipientName: name, giverName: "Tharun" } });
+async function newGift(req, name = "Arjun", garmentIds = ["printed-tunic"]) {
+  const r = await req.post(`${URL}/api/gifts`, { data: { garmentIds, recipientName: name, giverName: "Maya" } });
   const j = await r.json();
   return { g: j.giverPath.split("/").pop(), r: j.recipientPath.split("/").pop(), ...j };
 }
@@ -82,10 +83,10 @@ async function scopedLog(req, tok) {
   // ---------- T1 thin path: 3-garment shortlist on two phones ----------
   try {
     const t0 = Date.now();
-    await giver.fill("#rn", "Priya");
-    await giver.fill("#gn", "Tharun");
+    await giver.fill("#rn", "Arjun");
+    await giver.fill("#gn", "Maya");
     for (const id of SHORT) await giver.click(`[data-garment="${id}"]`);
-    const fourthDisabled = await giver.locator('[data-garment="leather-jacket"]').isDisabled();
+    const fourthDisabled = await giver.locator('[data-garment="printed-tunic"]').isDisabled();
     await giver.screenshot({ path: `${OUT}/docs-giver.png`, fullPage: true });
     await giver.click('[data-testid="make-link"]');
     await giver.waitForURL(/\/g\//);
@@ -141,19 +142,20 @@ async function scopedLog(req, tok) {
     const src = await giver.locator('[data-testid="result-img"]').first().getAttribute("src");
     const img = await req.get(URL + src);
     const bytes = await img.body();
-    const xmp = bytes.toString("latin1").includes("compositeWithTrainedAlgorithmicMedia");
+    const raw = bytes.toString("latin1");
+    const xmp = raw.includes("digitalsourcetype/compositeCapture") && raw.includes("Not a real try-on") && !raw.includes("compositeWithTrainedAlgorithmicMedia");
     fs.writeFileSync(`${OUT}/t1-result.jpg`, bytes);
     fs.writeFileSync(`${OUT}/log-t1.json`, (await scopedLog(req, giverTok)).text);
     check("T1 giver can shortlist 3 (4th disabled)", fourthDisabled);
     check("T1 3 results on both screens within 90 s", secs <= 90, `${secs.toFixed(1)} s`);
     check("T1 every result is paired with its source garment (thumbnail + name), both screens", pairsP.length === 3 && pairsG.length === 3 && [...pairsP, ...pairsG].every((x) => x.name.length > 2 && x.imgOk && x.hasRes && x.sameRow) && new Set(pairsP.map((x) => x.name)).size === 3 && JSON.stringify(pairsP.map((x) => x.name)) === JSON.stringify(pairsG.map((x) => x.name)), pairsP.map((x) => x.name).join(" | "));
     check("T1 recipient result screen has no horizontal scroll", noHScroll);
-    check("T1 caption on every result, both screens", capsG.length === 3 && capsP.length === 3 && [...capsG, ...capsP].every((c) => /AI try-on - fit, colour and drape may differ/.test(c)), capsG[0]);
-    check("T1 alt text says AI + may differ on every result", alts.length === 3 && alts.every((t) => /AI-generated/.test(t || "") && /may differ/.test(t || "")), alts[0]);
+    check("T1 caption on every result, both screens: mock wording, no AI claim, no seconds", capsG.length === 3 && capsP.length === 3 && [...capsG, ...capsP].every((c) => c.trim() === "Sample picture, not a real try-on."), capsG[0]);
+    check("T1 alt text on every result says sample, not a real try-on", alts.length === 3 && alts.every((t) => /^Sample picture/.test(t || "") && /Not a real try-on/.test(t || "") && !/AI/.test(t || "")), alts[0]);
     check("T1 3 POST /tryons (one per garment), each consent true + own Idempotency-Key, all 202", cr.length === 3 && cr.every((c) => c.consent === 1 && c.status === 202 && c.attempt === 1) && keys.size === 3 && [...keys].every((k) => new RegExp(`^gf-${info.id}-a1-g[0-2]$`).test(k)), [...keys].join(" "));
     check("T1 one selfie upload, 3 charges, 3 logged result downloads", info.log.filter((l) => l.path === "/images").length === 4 && info.charged === 3 && downloads(info).length === 3 && downloads(info).every((d) => d.status === 200), `uploads(person+3 garments)=${info.log.filter((l) => l.path === "/images").length} charged=${info.charged} downloads=${downloads(info).map((d) => d.status).join(",")}`);
     check("T1 recipient pick shows on giver screen", pickedCard === 1 && /pick/.test(pickTxt), pickTxt);
-    check("T1 result is JPEG with our XMP AI label", img.headers()["content-type"] === "image/jpeg" && xmp);
+    check("T1 result is JPEG with our XMP label for a sample picture (no AI claim)", img.headers()["content-type"] === "image/jpeg" && xmp);
     check("T1 retention lines shown before consent, mock wording (held by our stand-in, 10 minutes, not sent to Clothsy)", /not sent to Clothsy AI/.test(retention) && /within 10 minutes/.test(retention) && !/35 days|does not store/.test(retention) && /24 hours/.test(retention) && /training/.test(retention));
     globalThis.t1 = { giverTok, recipientTok: recipientLink.split("/r/")[1], src, id: info.id };
   } catch (e) {
@@ -223,6 +225,16 @@ async function scopedLog(req, tok) {
     const retake = await p.waitForSelector('[data-testid="retake"]', { timeout: 20000 });
     const txt = await retake.innerText();
     await p.screenshot({ path: `${OUT}/t2b-retake.png`, fullPage: true });
+    const screen = () => p.locator('[data-testid="recipient"]').innerText();
+    const inMock = await screen();
+    await p.route("**/api/gifts/r/*", async (route) => { const res = await route.fetch(); await route.fulfill({ response: res, json: { ...(await res.json()), mode: "live" } }); });
+    await p.reload();
+    await p.waitForSelector('[data-testid="recipient"][data-state="rejected"]');
+    const inLive = await screen();
+    await p.unroute("**/api/gifts/r/*");
+    await p.reload();
+    await p.waitForSelector('[data-testid="recipient"][data-state="rejected"]');
+    check("T2b the credit sentence shows in live mode only", /try another photo/i.test(inMock) && !/credit/i.test(inMock) && /No credit was used\./.test(inLive));
     await uploadPhoto(p, fixture);
     await p.waitForSelector('[data-testid="result-img"]', { timeout: 60000 });
     const info = await hook(req, { op: "gift", kind: "r", token: gft.r });
@@ -479,7 +491,7 @@ async function scopedLog(req, tok) {
   try {
     const plain = await sharp(fixture).rotate().resize(768, 1024, { fit: "cover", position: "top" }).removeAlpha().raw().toBuffer();
     const rows = [];
-    for (const ids of [SHORT, ["grey-linen-henley", "grey-overshirt", "leather-jacket"]]) {
+    for (const ids of [SHORT, OTHERS]) {
       const x = await fitted(ids);
       const fin = await waitState(req, "r", x.r, ["done", "rejected"]);
       for (const f of fin.fittings) {
@@ -508,6 +520,93 @@ async function scopedLog(req, tok) {
     check("T13", false, String(e).slice(0, 300));
   }
 
+  // ---------- T14 step focus, no speed claims in mock, whole head in frame, demo names ----------
+  const page390 = (reducedMotion) => browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion });
+  for (const motion of ["no-preference", "reduce"]) {
+    const ctx = await page390(motion);
+    try {
+      const gft = await newGift(req, "Arjun", SHORT);
+      const p = await ctx.newPage();
+      await p.addInitScript(() => { const o = window.scrollTo.bind(window); window.__how = []; window.scrollTo = (a) => { window.__how.push(a.behavior); o(a); }; });
+      await p.goto(`${URL}/r/${gft.r}`);
+      await p.locator('[data-testid="consent"]').scrollIntoViewIfNeeded();
+      const seen = [];
+      const at = async (want) => {
+        await p.waitForSelector(`[data-testid="recipient"][data-state="${want}"]`, { timeout: 60000 });
+        await p.waitForTimeout(1200);
+        seen.push(await p.evaluate(() => { const h = document.querySelector("[data-step]"), b = h.getBoundingClientRect(); return { text: h.textContent, top: Math.round(b.top), ok: b.top >= 0 && b.bottom < innerHeight / 2 && document.activeElement === h, y: Math.round(scrollY) }; }));
+      };
+      const y0 = await p.evaluate(() => Math.round(scrollY));
+      await p.click('[data-testid="consent"]');
+      await at("consented");
+      await uploadPhoto(p, fixture);
+      await at("fitting");
+      const wait = await p.locator('[data-testid="progress"]').innerText();
+      if (motion === "reduce") check("T14 mock wait screen: no seconds, no speed claim, no AI wording", !/\d+ ?s\b|second|\bAI\b|Fitting the garments/i.test(wait) && /Making 3 sample pictures/.test(wait), wait.replace(/\s+/g, " ").slice(0, 160));
+      await at("done");
+      await p.locator('[data-testid="erase"]').scrollIntoViewIfNeeded();
+      await p.click('[data-testid="erase"]');
+      await at("expired");
+      const how = await p.evaluate(() => window.__how);
+      check(`T14 each new step's heading is in view and focused (motion: ${motion})`, y0 > 200 && seen.length === 4 && seen.every((s) => s.ok) && how.length === 4 && how.every((b) => b === (motion === "reduce" ? "auto" : "smooth")), `start y=${y0}; ${seen.map((s) => `"${s.text}" top=${s.top}`).join(", ")}; ${how}`);
+    } catch (e) {
+      check(`T14 step focus (${motion})`, false, String(e).slice(0, 300));
+    }
+    await ctx.close();
+  }
+  try {
+    // Live wording of the wait and result screens, shown by changing only `mode` in the server's answer (no Clothsy call).
+    const x = await fitted(SHORT);
+    const p = await phoneCtx.newPage();
+    await p.route(`**/api/gifts/r/${x.r}`, async (route) => { const res = await route.fetch(); await route.fulfill({ response: res, json: { ...(await res.json()), mode: "live" } }); });
+    await p.goto(`${URL}/r/${x.r}`);
+    const wait = await p.locator('[data-testid="progress"]').innerText();
+    await p.waitForSelector('[data-testid="result-img"]', { timeout: 60000 });
+    const cap = await p.locator('[data-testid="caption"]').first().innerText();
+    await p.close();
+    check("T14 live screens: cited speed line and measured seconds are shown", /most results are ready in under 30 seconds/.test(wait) && !/15 to 30/.test(wait) && /\d+ s\b/.test(wait) && /AI try-on - .*Fitted in [\d.]+ s\./.test(cap), cap);
+  } catch (e) {
+    check("T14 live screens", false, String(e).slice(0, 300));
+  }
+  try {
+    const draw = (w, h, cx, cy, rad) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#5B6B7A"/><circle cx="${cx}" cy="${cy}" r="${rad}" fill="#9B1C1C"/></svg>`)).jpeg({ quality: 95 }).toBuffer();
+    // Head close to the top edge, as in a phone photo; drawn shapes, not a person.
+    const cases = { tall: await draw(900, 1950, 450, 110, 90), wide: await draw(1600, 900, 800, 130, 110), "wide, head at the side": await draw(1600, 900, 1450, 130, 110), "turned by EXIF": await sharp(await draw(900, 1950, 450, 110, 90)).rotate(-90).withMetadata({ orientation: 6 }).jpeg({ quality: 95 }).toBuffer() };
+    const want = { tall: [768 / 900, 90], wide: [768 / 1600, 110], "wide, head at the side": [768 / 1600, 110], "turned by EXIF": [768 / 900, 90] };
+    const out = [];
+    for (const [name, photo] of Object.entries(cases)) {
+      const gft = await newGift(req, "Arjun", ["white-mandarin-shirt"]);
+      await act(gft.r, "consent", { consent: true, adult: true });
+      await req.post(`${URL}/api/gifts/r/${gft.r}/fit`, { multipart: { photo: { name: "me.jpg", mimeType: "image/jpeg", buffer: photo } }, timeout: 60000 });
+      const fin = await waitState(req, "r", gft.r, ["done", "rejected"]);
+      const { data, info } = await sharp(await (await req.get(URL + fin.fittings[0].result.src)).body()).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      let x0 = 1e9, x1 = -1, y0 = 1e9, y1 = -1;
+      for (let y = 0; y < 290; y++) for (let x = 0; x < info.width; x++) { const i = (y * info.width + x) * 3; if (data[i] > 120 && data[i + 1] < 90 && data[i + 2] < 90) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } }
+      const d = 2 * want[name][0] * want[name][1];
+      const i = (930 * info.width + 740) * 3; // below a wide photo: padding
+      const pad = [data[i], data[i + 1], data[i + 2]];
+      const padOk = !name.startsWith("wide") || Math.max(...pad.map((v, k) => Math.abs(v - [250, 246, 241][k]))) < 6;
+      out.push({ name, ok: y0 > 0 && x0 > 0 && x1 < info.width - 1 && Math.abs(x1 - x0 - d) < 6 && Math.abs(y1 - y0 - d) < 6 && padOk, s: `${name} head ${x1 - x0}x${y1 - y0} expected ${d.toFixed(0)}` });
+    }
+    check("T14 mock picture keeps the whole head, not stretched (tall, wide, off-centre, rotated photos)", out.length === 4 && out.every((o) => o.ok), out.map((o) => o.s).join(" | "));
+  } catch (e) {
+    check("T14 framing", false, String(e).slice(0, 300));
+  }
+  try {
+    const p = await phoneCtx.newPage();
+    let body = null;
+    p.on("request", (q) => { if (q.method() === "POST" && q.url().endsWith("/api/gifts")) body = q.postDataJSON(); });
+    await p.goto(`${URL}/demo`);
+    const intro = await p.locator("main").innerText();
+    await p.click('[data-testid="demo-start"]');
+    await p.waitForSelector("iframe", { state: "attached" });
+    const main = await p.locator("main").innerText();
+    await p.close();
+    check("T14 /demo: Maya shortlists the shirt, overshirt and jacket for Arjun, no speed claim", body?.giverName === "Maya" && body?.recipientName === "Arjun" && JSON.stringify(body?.garmentIds) === JSON.stringify(SHORT) && /Maya shortlisted three pieces for Arjun/.test(intro) && !/Priya|Tharun|60 seconds/.test(intro + main), JSON.stringify(body));
+  } catch (e) {
+    check("T14 demo", false, String(e).slice(0, 300));
+  }
+
   // ---------- T12 a second server: old leftovers purged at start, live wording, key not exposed ----------
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "giftfit-t12-"));
   let srv;
@@ -534,17 +633,28 @@ async function scopedLog(req, tok) {
     const table = (await check2.execute("SELECT name FROM sqlite_master WHERE name='mock_images'")).rows.length;
     check2.close();
     check("T12 photos left by the old version are purged at server start (table and file bytes)", hadIt && purged && table === 0, `before=${hadIt} bytesLeft=${!purged} oldTable=${table}`);
-    const made = await (await req.post(`${B}/api/gifts`, { data: { garmentIds: SHORT, recipientName: "Priya", giverName: "Tharun" } })).json();
+    const made = await (await req.post(`${B}/api/gifts`, { data: { garmentIds: SHORT, recipientName: "Arjun", giverName: "Maya" } })).json();
     const p = await phoneCtx.newPage();
     const served = [];
     p.on("response", (r) => served.push(r.text().catch(() => "")));
     await p.goto(B + made.recipientPath);
     const live = await p.locator('[data-testid="retention"]').innerText();
+    const foot = [];
+    for (const u of [B + made.recipientPath, B + "/", B + "/demo", B + "/log"]) {
+      const h = await (await req.get(u)).text();
+      foot.push(/Try-on by Clothsy AI\. Every result is AI-generated/.test(h) && !/Sample mode/.test(h));
+    }
+    const footMock = [];
+    for (const u of ["/", "/demo", "/log", `/r/${globalThis.t1.recipientTok}`]) {
+      const h = await (await req.get(URL + u)).text();
+      footMock.push(/made by our stand-in, not by Clothsy AI/.test(h) && !/Try-on by Clothsy AI|AI try-on by|Every result is AI-generated/.test(h));
+    }
+    check("T12 footer, page description and log text follow the mode on every page (same build, both modes)", foot.length === 4 && foot.every(Boolean) && footMock.length === 4 && footMock.every(Boolean), `live=${foot} mock=${footMock}`);
     const card = await p.locator('[data-testid="recipient"]').innerText();
     await p.waitForTimeout(500);
     const all = (await Promise.all(served)).join("\n") + (await p.content());
     await p.close();
-    check("T12 live mode: consent text names Clothsy AI and 35 days, no demo wording", /goes only to the try-on service \(Clothsy AI\)/.test(live) && /35 days/.test(live) && /24 hours/.test(live) && /an AI makes a try-on preview/.test(card) && !/Demo mode|10 minutes|not a real AI/.test(card));
+    check("T12 live mode: consent text names Clothsy AI and 35 days, no demo wording", /goes only to the try-on service \(Clothsy AI\)/.test(live) && /35 days/.test(live) && /24 hours/.test(live) && /an AI makes a try-on preview/.test(card) && !/Sample mode|10 minutes|not a real AI/.test(card));
     check("T12 live mode: the key is not in anything sent to the page", all.length > 1000 && !all.includes("SENTINEL") && !all.includes("CLOTHSY_API_KEY"), `${all.length} chars searched`);
   } catch (e) {
     check("T12", false, String(e).slice(0, 300));
