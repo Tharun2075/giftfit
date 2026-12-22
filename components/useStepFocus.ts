@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 // When the screen moves to a new step, bring that step's heading ([data-step]) into view and
 // give it focus, so nobody lands halfway down the page and screen readers announce the step.
@@ -8,7 +8,7 @@ import { useEffect, useRef } from "react";
 export function useStepFocus(step: string | null) {
   const root = useRef<HTMLDivElement>(null);
   const last = useRef<string | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => { // before the new step is painted, so its first frame is already in the right place
     const first = last.current === null;
     if (step === null || step === last.current) return;
     last.current = step;
@@ -21,6 +21,9 @@ export function useStepFocus(step: string | null) {
     const box = h.getBoundingClientRect();
     const y = box.top + window.scrollY;
     const short = y - 16 > document.documentElement.scrollHeight - window.innerHeight && y + box.height <= window.innerHeight;
+    // A short step after a long one: the browser has left us at its end, looking at the footer.
+    // Start at the heading; the smooth scroll below only does the last bit.
+    if (window.scrollY > y - 8) document.documentElement.scrollTop = y - 8;
     window.scrollTo({ top: y < window.innerHeight / 3 || short ? 0 : y - 16, behavior: still ? "auto" : "smooth" });
   }, [step]);
   return root;
