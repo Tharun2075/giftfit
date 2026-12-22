@@ -75,7 +75,7 @@ export const COPY: Record<Mode, Copy> = {
     working: "making...",
     speed: "The sample pictures appear here when they are ready.",
     noCredit: "",
-    resultOn: (name) => `Shown with ${name}'s photo`,
+    resultOn: (name) => `With ${name}'s photo`,
     doneFor: (name, done) => `${name}'s sample ${done > 1 ? "pictures are" : "picture is"} ready`,
     doneYou: () => "Your sample picture is ready",
     caption: "Sample picture, not a real try-on",

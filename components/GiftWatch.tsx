@@ -17,9 +17,19 @@ export function GiftWatch({ token }: { token: string }) {
   const done = gift.fittings.filter((f) => f.state === "done");
   const missed = gift.fittings.filter((f) => f.state === "rejected");
   const picked = typeof gift.pick === "number" ? gift.fittings.find((f) => f.idx === gift.pick) : undefined;
+  if (gift.unavailable)
+    return (
+      <div className="stack" data-testid="giver-watch" data-state={gift.state}>
+        <div className="card stack" data-testid="unavailable">
+          <h2>{gift.unavailable}</h2>
+          <p className="muted">So your gift for {name} can&apos;t be tried on or picked any more. You could pick something else.</p>
+          <div className="row"><a className="btn secondary" href="/">Pick something else</a></div>
+        </div>
+      </div>
+    );
   return (
     <div className="stack" data-testid="giver-watch" data-state={gift.state}>
-      <p className="note">Your gift for {name}: {gift.shortlist.map((g) => g.title).join(", ")}</p>
+      {n > 0 && <p className="note">Your gift for {name}: {gift.shortlist.map((g) => g.title).join(", ")}</p>}
       {gift.state === "created" && (
         <div className="card stack">
           <h2>Send this link to {name}</h2>

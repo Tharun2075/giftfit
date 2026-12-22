@@ -87,7 +87,24 @@ export class GiftError extends Error {
 }
 
 const token = () => randomBytes(18).toString("base64url");
-export const shortlistOf = (g: Gift): Garment[] => (JSON.parse(g.shortlist) as string[]).map((id) => garmentById(id)!);
+const idsOf = (g: Gift) => JSON.parse(g.shortlist) as string[];
+/** The gift's garments that are still in the catalogue. */
+export const shortlistOf = (g: Gift): Garment[] => idsOf(g).map(garmentById).filter((x): x is Garment => !!x);
+
+/**
+ * A stored gift can hold a garment that has since left the catalogue. Such a gift is no longer
+ * shown, fitted or picked from; this is the message for it (null: all pieces are there).
+ * Never use it to refuse a delete: erase, decline and the clean-up work without the catalogue.
+ */
+export function unavailable(g: Gift): string | null {
+  const ids = idsOf(g);
+  if (ids.every(garmentById)) return null;
+  return ids.length > 1 ? "One of these pieces is no longer available." : "This piece is no longer available.";
+}
+function mustBeAvailable(g: Gift) {
+  const gone = unavailable(g);
+  if (gone) throw new GiftError("GARMENT_UNAVAILABLE", gone, 410);
+}
 
 /** Repeat the sweep on a timer, one per process. Called at server start and by every sweep. */
 export function startSweeper() {
@@ -126,17 +143,17 @@ async function sweep(): Promise<void> {
   }
 }
 
-/** End an abandoned fitting: open pieces are rejected, then the normal settle path runs. */
-async function stopFitting(g: Gift) {
-  if (g.state !== "fitting") return;
+/** End a fitting early: open pieces are rejected, then the normal settle path runs, which deletes the photo. */
+async function stopFitting(g: Gift, code = "FITTING_TIMED_OUT", reason = "This fitting was left unfinished, so your photo was deleted."): Promise<Gift> {
+  if (g.state !== "fitting") return g;
   for (const f of await fittingsOf(g)) {
     if (f.state !== "fitting") continue;
     await fcas(f, "rejected", {
-      reject_code: "FITTING_TIMED_OUT",
-      reject_reason: "This fitting was left unfinished, so your photo was deleted.",
+      reject_code: code,
+      reject_reason: reason,
     });
   }
-  await settle(await byId(g.id));
+  return settle(await byId(g.id));
 }
 
 export async function createGift(giverName: string, recipientName: string, garmentIds: string[]) {
@@ -162,9 +179,7 @@ export async function byToken(kind: "g" | "r", t: string): Promise<Gift | null> 
   await sweep();
   if (!/^[\w-]{10,64}$/.test(t)) return null;
   const col = kind === "g" ? "giver_token" : "recipient_token";
-  const g = await one<Gift>(`SELECT ${COLS} FROM gifts WHERE ${col}=?`, [t]);
-  // A gift with a garment that has left the catalogue cannot be shown: its link answers "not valid", and the sweep still wipes it on time.
-  return g && shortlistOf(g).every(Boolean) ? g : null;
+  return one<Gift>(`SELECT ${COLS} FROM gifts WHERE ${col}=?`, [t]);
 }
 
 /** Either token (giver or recipient) -> gift. Used to scope the request log to one gift. */
@@ -238,6 +253,7 @@ export async function consent(t: string, body: { consent?: unknown; adult?: unkn
   if (!g) throw new GiftError("NOT_FOUND", "This gift link is not valid.", 404);
   const cur = await advance(g);
   if (cur.state === "expired") throw new GiftError("EXPIRED", "This fitting has expired.", 410);
+  mustBeAvailable(cur);
   if (body.consent !== true || body.adult !== true)
     throw new GiftError("CONSENT_REQUIRED", "Both the 18+ statement and consent are needed before any photo is used.", 403);
   if (cur.state !== "created") return { gift: cur, already: true };
@@ -245,23 +261,27 @@ export async function consent(t: string, body: { consent?: unknown; adult?: unkn
   return { gift: next ?? (await byId(g.id)), already: !next };
 }
 
+/** "No thanks", or consent withdrawn: works in every open state, also while fitting or with results stored. */
 export async function decline(t: string) {
-  const g = await byToken("r", t);
-  if (!g) throw new GiftError("NOT_FOUND", "This gift link is not valid.", 404);
-  if (!["created", "consented", "rejected"].includes(g.state)) return g;
-  return (await closeGift(g, "declined", { person_image_id: null })) ?? byId(g.id);
+  return closeByRecipient(t, "declined", { person_image_id: null });
 }
 
+/** "Delete my results now". */
 export async function erase(t: string) {
+  return closeByRecipient(t, "expired", { person_image_id: null, needs_review: null, reject_code: "ERASED" });
+}
+
+// Nothing here may depend on the catalogue: a valid recipient link can always delete.
+async function closeByRecipient(t: string, to: "expired" | "declined", patch: Record<string, InValue>): Promise<Gift> {
   const g = await byToken("r", t);
   if (!g) throw new GiftError("NOT_FOUND", "This gift link is not valid.", 404);
   // Retry the CAS if a poll moved the gift between our read and our write.
-  for (let cur: Gift | null = g, i = 0; cur && i < 5; cur = await byId(g.id), i++) {
-    if (cur.state === "expired") return cur;
-    const next = await closeGift(cur, "expired", { person_image_id: null, needs_review: null, reject_code: "ERASED" });
+  for (let cur = g, i = 0; i < 5; cur = await byId(g.id), i++) {
+    if (cur.state === "expired" || cur.state === to) return cur;
+    const next = await closeGift(cur, to, patch);
     if (next) return next;
   }
-  return byId(g.id);
+  throw new GiftError("BUSY", "That did not go through. Please tap again.", 409);
 }
 
 /** Recipient taps a favourite (index of a finished fitting) or "none". Giver sees it. */
@@ -270,6 +290,7 @@ export async function pick(t: string, choice: unknown) {
   if (!g0) throw new GiftError("NOT_FOUND", "This gift link is not valid.", 404);
   const g = await advance(g0);
   if (g.state === "expired") throw new GiftError("EXPIRED", "This fitting has expired.", 410);
+  mustBeAvailable(g);
   if (g.state !== "done") throw new GiftError("NOT_READY", "The try-ons are not ready yet.", 409);
   let value: string;
   if (choice === "none") value = "none";
@@ -288,6 +309,7 @@ export async function startFit(t: string, photo: Uint8Array, contentType: string
   if (!g) throw new GiftError("NOT_FOUND", "This gift link is not valid.", 404);
   const cur = await advance(g);
   if (cur.state === "expired") throw new GiftError("EXPIRED", "This fitting has expired.", 410);
+  mustBeAvailable(cur);
   if (!cur.consent_at || cur.consent_adult !== 1)
     throw new GiftError("CONSENT_REQUIRED", "Consent and the 18+ statement come first. No photo was sent.", 403);
   if (cur.state !== "consented" && cur.state !== "rejected")
@@ -382,6 +404,9 @@ export async function advance(g: Gift): Promise<Gift> {
     return next ?? advance(await byId(g.id));
   }
   if (g.state !== "fitting") return g;
+  // Nothing of this gift can be shown any more, so do not keep the photo for it.
+  const gone = unavailable(g);
+  if (gone) return stopFitting(g, "GARMENT_UNAVAILABLE", gone);
   const open = (await fittingsOf(g)).filter((f) => f.state === "fitting");
   await Promise.all(open.map((f) => advanceFitting(g, f, now)));
   return settle(await byId(g.id));
@@ -481,7 +506,7 @@ async function settle(g: Gift): Promise<Gift> {
 }
 
 export async function resultJpeg(g: Gift, idx: number): Promise<Buffer | null> {
-  if (g.state !== "done") return null;
+  if (g.state !== "done" || unavailable(g)) return null;
   const r = await one<{ result_jpeg: ArrayBuffer | null }>(
     "SELECT result_jpeg FROM fittings WHERE gift_id=? AND attempt=? AND idx=? AND state='done'",
     [g.id, g.attempt, idx],
@@ -492,8 +517,10 @@ export async function resultJpeg(g: Gift, idx: number): Promise<Buffer | null> {
 /** What each side may see. Neither view ever contains selfie bytes, a selfie URL or an image id. */
 export async function view(g: Gift, kind: "g" | "r") {
   const tok = kind === "g" ? g.giver_token : g.recipient_token;
+  const closed = g.state === "expired" || g.state === "declined";
+  const gone = closed ? null : unavailable(g); // a closed gift has its own message
   const shortlist = shortlistOf(g);
-  const fs = g.state === "expired" || g.state === "declined" ? [] : await fittingsOf(g);
+  const fs = closed || gone ? [] : await fittingsOf(g);
   return {
     mode: mode(), // the photo wording on screen depends on who really holds the photo
     state: g.state,
@@ -501,7 +528,7 @@ export async function view(g: Gift, kind: "g" | "r") {
     giverName: g.giver_name,
     recipientName: g.recipient_name,
     shortlist,
-    garment: shortlist[0],
+    unavailable: gone,
     attempt: g.attempt,
     consentAt: g.consent_at,
     fitStartedAt: g.fit_started_at,

@@ -64,6 +64,23 @@ export function RecipientFlow({ token }: { token: string }) {
     await post("fit", fd, false);
   }
 
+  // A piece has left the catalogue: nothing to try on or pick, but saying no and deleting always work.
+  if (gift.unavailable)
+    return (
+      <div className="stack" ref={root} data-testid="recipient" data-state={gift.state}>
+        <div className="card stack" data-testid="unavailable">
+          <h2 data-step tabIndex={-1}>{gift.unavailable}</h2>
+          <p className="muted">So this gift from {gift.giverName} can&apos;t be tried on or picked any more.</p>
+          {gift.attempt > 0 ? (
+            <button className="btn block" disabled={busy} onClick={() => post("erase")} data-testid="erase">Delete my photo and results now</button>
+          ) : (
+            <button className="btn quiet block" disabled={busy} onClick={() => post("decline")} data-testid="decline">No thanks, close this gift</button>
+          )}
+        </div>
+        {msg && <p className="error" role="alert" data-testid="msg">{msg}</p>}
+      </div>
+    );
+
   return (
     <div className="stack" ref={root} data-testid="recipient" data-state={gift.state}>
       {gift.state === "created" && (
@@ -71,7 +88,7 @@ export function RecipientFlow({ token }: { token: string }) {
           <h1 style={{ fontSize: "2.4rem" }}>{gift.giverName} picked {n > 1 ? `${n} pieces` : "something"} for you</h1>
           <div className={n > 1 ? "grid" : ""}>
             {gift.shortlist.map((sg) => (
-              <div className="card side" key={sg.id} style={n > 1 ? { gridTemplateColumns: "1fr" } : undefined}>
+              <div className="card side" key={sg.id} style={{ gridTemplateColumns: n > 1 ? "1fr" : "1fr 2fr" }}>
                 <img src={sg.image} alt={`Product photo: ${sg.title}`} style={{ width: "100%", borderRadius: 8 }} />
                 <div>
                   <h2 style={{ fontSize: "1.1rem" }}>{sg.title}</h2>

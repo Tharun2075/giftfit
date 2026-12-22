@@ -14,7 +14,8 @@ export type GiftView = {
   giverName: string;
   recipientName: string;
   shortlist: Garment[];
-  garment: Garment;
+  /** Set when a piece has left the catalogue: show this message and the delete control only. */
+  unavailable: string | null;
   attempt: number;
   consentAt: number | null;
   fitStartedAt: number | null;

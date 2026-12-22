@@ -1,7 +1,7 @@
 // Giftfit end-to-end tests T1, T2a-d, T3 against a running server (mock adapter).
 // Run: URL=http://host:port ADMIN=<LOG_ADMIN_TOKEN> node tests/e2e.cjs   (CDP_URL=http://... to attach to a running Chrome)
 // Needs the server started with GIFTFIT_TEST_HOOKS=1, CLOTHSY_MODE=mock and LOG_ADMIN_TOKEN=<same as ADMIN>.
-// Covers T1 (3-garment shortlist, two phones), T2a-g, T3, T9-T14. T8 is a build grep (see README).
+// Covers T1 (3-garment shortlist, two phones), T2a-g, T3, T9-T15. T8 is a build grep (see README).
 // T11-T12 read the database files, so run this on the same machine as the server. T12 starts its own live-mode server.
 const { chromium } = require("playwright");
 const fs = require("fs");
@@ -496,6 +496,105 @@ async function scopedLog(req, tok) {
     check("T11 late photo", false, String(e).slice(0, 300));
   }
 
+  // ---------- T15 a stored gift whose garment has left the catalogue: opens, and can always be deleted ----------
+  const wiped = (i) => i.fittings.length > 0 && i.fittings.every((f) => !f.has_bytes && !f.has_alt && f.state !== "fitting");
+  const infoOf = (tok) => hook(req, { op: "gift", kind: "r", token: tok });
+  // Selfie AND at least one finished picture stored, the other pieces still fitting.
+  async function halfDone() {
+    const x = await fitted(SHORT);
+    for (let i = 0; i < 40; i++) {
+      const v = await get("r", x.r);
+      if (v.fittings.some((f) => f.state === "done")) break;
+      await sleep(500);
+    }
+    const before = await photos(x.r), b = await infoOf(x.r);
+    await hook(req, { op: "retire-garment", token: x.r });
+    return { x, before, stored: b.state === "fitting" && b.fittings.some((f) => f.has_bytes) };
+  }
+  async function retired(name, fn) {
+    try {
+      const { ok, detail } = await fn();
+      check(`T15 retired garment: ${name}`, ok, detail);
+    } catch (e) {
+      check(`T15 retired garment: ${name}`, false, String(e).slice(0, 300));
+    }
+  }
+  for (const [a, state] of [["erase", "expired"], ["decline", "declined"]])
+    await retired(`${a} while fitting deletes the selfie and the stored pictures`, async () => {
+      const { x, before, stored } = await halfDone();
+      const res = await req.post(`${URL}/api/gifts/r/${x.r}/${a}`);
+      const after = await photos(x.r), i = await infoOf(x.r);
+      const again = await req.post(`${URL}/api/gifts/r/${x.r}/${a}`);
+      return { ok: stored && before.rows === 1 && before.inFiles.length > 0 && res.status() === 200 && again.status() === 200 && i.state === state && gone(after) && wiped(i), detail: `stored=${stored} during ${shown(before)} -> ${res.status()} ${i.state} after ${shown(after)} pictures=${i.fittings.filter((f) => f.has_bytes).length}` };
+    });
+  for (const [a, state] of [["erase", "expired"], ["decline", "declined"]])
+    await retired(`finished gift: both pages open with a plain message, pictures and picks are closed, ${a} works`, async () => {
+      const x = await fitted(SHORT);
+      const fin = await waitState(req, "r", x.r, ["done", "rejected"]);
+      const had = (await infoOf(x.r)).fittings.filter((f) => f.has_bytes).length;
+      await hook(req, { op: "retire-garment", token: x.r });
+      const errors = [], said = [];
+      const open = async (link) => {
+        const p = await phoneCtx.newPage();
+        p.on("pageerror", (e) => errors.push(String(e)));
+        await p.goto(URL + link);
+        said.push(await p.locator('[data-testid="unavailable"]').innerText({ timeout: 15000 }));
+        return p;
+      };
+      const giverPg = await open(`/g/${x.g}`), p = await open(`/r/${x.r}`);
+      const codes = [(await req.get(URL + fin.fittings[1].result.src)).status(), (await req.post(`${URL}/api/gifts/r/${x.r}/pick`, { data: { pick: 1 } })).status()];
+      if (a === "erase") await p.click('[data-testid="erase"]');
+      else await act(x.r, "decline");
+      const box = p.locator(`[data-testid="${state}"]`);
+      const end = await box.innerText({ timeout: 15000 });
+      await giverPg.waitForSelector(`[data-testid="giver-watch"][data-state="${state}"]`, { timeout: 15000 });
+      await p.close(); await giverPg.close();
+      const i = await infoOf(x.r);
+      return { ok: had === 3 && said.length === 2 && said.every((s) => /One of these pieces is no longer available\./.test(s)) && codes.join() === "404,410" && i.state === state && wiped(i) && !errors.length && /deleted/.test(end), detail: `had=${had} picture,pick=${codes} ${i.state} pictures=${i.fittings.filter((f) => f.has_bytes).length} errors=${errors.length} "${end.replace(/\n+/g, " ")}"` };
+    });
+  await retired("opening the link mid-fitting stops the fitting and deletes the selfie", async () => {
+    const x = await fitted(SHORT);
+    const before = await photos(x.r);
+    await hook(req, { op: "retire-garment", token: x.r });
+    const res = await req.get(`${URL}/api/gifts/g/${x.g}`);
+    const i = await infoOf(x.r), after = await photos(x.r);
+    return { ok: before.rows === 1 && res.status() === 200 && i.state === "rejected" && gone(after) && i.fittings.every((f) => f.reject_code === "GARMENT_UNAVAILABLE"), detail: `${res.status()} ${i.state} during ${shown(before)} -> after ${shown(after)}` };
+  });
+  await retired("expiry and the 9 minute limit still delete everything when nobody opens the link", async () => {
+    const one = await halfDone();
+    await hook(req, { op: "expire", kind: "r", token: one.x.r });
+    await otherVisit();
+    const a1 = await photos(one.x.r), i1 = await infoOf(one.x.r);
+    const two = await fitted(SHORT);
+    await hook(req, { op: "retire-garment", token: two.r });
+    await hook(req, { op: "age-photo", token: two.r, ms: 10 * 60000 });
+    await otherVisit();
+    const a2 = await photos(two.r), i2 = await infoOf(two.r);
+    return { ok: one.stored && one.before.rows === 1 && i1.state === "expired" && gone(a1) && wiped(i1) && i2.state === "rejected" && gone(a2), detail: `${i1.state} ${shown(a1)}; ${i2.state} ${shown(a2)}` };
+  });
+  await retired("an unopened gift takes no consent and no photo, and No thanks works", async () => {
+    const x = await newGift(req);
+    await hook(req, { op: "retire-garment", token: x.r });
+    const yes = await req.post(`${URL}/api/gifts/r/${x.r}/consent`, { data: { consent: true, adult: true } });
+    const y = await newGift(req);
+    await act(y.r, "consent", { consent: true, adult: true });
+    await hook(req, { op: "retire-garment", token: y.r });
+    const sent = await send(y.r), after = await photos(y.r);
+    const p = await phoneCtx.newPage();
+    await p.goto(`${URL}/r/${x.r}`);
+    const txt = await p.locator('[data-testid="unavailable"]').innerText({ timeout: 15000 });
+    await p.click('[data-testid="decline"]');
+    await p.waitForSelector('[data-testid="declined"]', { timeout: 15000 });
+    await p.close();
+    return { ok: yes.status() === 410 && sent.status() === 410 && gone(after) && /This piece is no longer available/.test(txt) && (await infoOf(x.r)).state === "declined", detail: `consent=${yes.status()} photo=${sent.status()} ${shown(after)}` };
+  });
+  await ending("declined while fitting (consent withdrawn)", async () => {
+    const x = await fitted(SHORT);
+    const before = await photos(x.r);
+    const d = await act(x.r, "decline");
+    return { before, after: await photos(x.r), ok: d.state === "declined" && wiped(await infoOf(x.r)) };
+  });
+
   // ---------- T13 mock picture: a flat, opaque sticker below the chin, nothing else changed ----------
   const EDGE = 9; // lib/sticker.ts
   /** Reads the finished picture only: finds the white cut line, then compares inside and outside it with the sources. */
@@ -738,21 +837,6 @@ async function scopedLog(req, tok) {
     check("T14 /demo: Maya shortlists the white shirt, overshirt and henley for Arjun, no speed claim", body?.giverName === "Maya" && body?.recipientName === "Arjun" && JSON.stringify(body?.garmentIds) === JSON.stringify(SHORT) && /Maya shortlisted three pieces for Arjun/.test(intro) && !/Priya|Tharun|60 seconds/.test(intro + main), JSON.stringify(body));
   } catch (e) {
     check("T14 demo", false, String(e).slice(0, 300));
-  }
-  try {
-    const old = await newGift(req);
-    await hook(req, { op: "retire-garment", token: old.r });
-    const codes = [(await req.get(`${URL}/api/gifts/g/${old.g}`)).status(), (await req.get(`${URL}/api/gifts/r/${old.r}`)).status()];
-    const said = [];
-    for (const link of [`/g/${old.g}`, `/r/${old.r}`]) {
-      const p = await phoneCtx.newPage();
-      await p.goto(URL + link);
-      said.push(await p.locator('main [role="alert"]').innerText({ timeout: 15000 }));
-      await p.close();
-    }
-    check("T14 an old gift with a garment no longer in the catalogue: both links say it is not valid, no crash", codes.every((c) => c === 404) && said.every((s) => /This gift link is not valid/.test(s)), `${codes} ${said.join(" | ")}`);
-  } catch (e) {
-    check("T14 old gift", false, String(e).slice(0, 300));
   }
 
   // ---------- T12 a second server: old leftovers purged at start, live wording, key not exposed ----------
