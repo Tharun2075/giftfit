@@ -21,6 +21,7 @@ type Copy = {
   noCredit: string; // after a try-on that did not work
   resultOn: (name: string) => string;
   caption: string; // also burned into the picture
+  file: string; // name of a saved picture
   alt: (name: string, garment: string) => string;
 };
 
@@ -46,6 +47,7 @@ export const COPY: Record<Mode, Copy> = {
     noCredit: " No credit was used.",
     resultOn: (name) => `On ${name}`,
     caption: "AI try-on - fit, colour and drape may differ",
+    file: "giftfit-ai-try-on.jpg",
     alt: (name, garment) => `AI-generated try-on preview of ${name} wearing the ${garment}. Fit, colour and drape may differ from the real garment.`,
   },
   mock: {
@@ -69,6 +71,7 @@ export const COPY: Record<Mode, Copy> = {
     noCredit: "",
     resultOn: (name) => `Laid over ${name}'s photo`,
     caption: "Sample picture, not a real try-on",
+    file: "giftfit-sample-picture.jpg",
     alt: (name, garment) => `Sample picture: the ${garment} laid over the photo ${name} sent. Not a real try-on.`,
   },
 };

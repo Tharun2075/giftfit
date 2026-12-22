@@ -42,6 +42,9 @@ const xmp = (m: Mode) => `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
 </x:xmpmeta>
 <?xpacket end="w"?>`;
 
+/** Which mode made this finished picture: read from its own label, so it stays right if the server's mode changes later. */
+export const pictureMode = (jpeg: Buffer): Mode => (jpeg.includes(`digitalsourcetype/${LABEL.live.source}`) ? "live" : "mock");
+
 export async function burnCaption(input: Buffer, m: Mode): Promise<Buffer> {
   const base = sharp(input).rotate().resize({ width: 768, withoutEnlargement: false });
   const meta = await base.clone().toBuffer({ resolveWithObject: true });

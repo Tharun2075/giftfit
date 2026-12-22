@@ -1,5 +1,7 @@
 import { advance, byToken, resultJpeg } from "@/lib/gifts";
 import { fail } from "@/lib/http";
+import { pictureMode } from "@/lib/caption";
+import { COPY } from "@/lib/mode-copy";
 
 // Serves only the captioned try-on result. There is no route that returns the selfie:
 // live, it goes straight to Clothsy; mock, our stand-in holds it only while the gift is fitting.
@@ -19,7 +21,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ kind: string; t
       headers: {
         "Content-Type": "image/jpeg",
         "Cache-Control": "private, no-store",
-        "Content-Disposition": `inline; filename="giftfit-ai-try-on.jpg"`,
+        "Content-Disposition": `inline; filename="${COPY[pictureMode(bytes)].file}"`,
         "X-Robots-Tag": "noindex",
       },
     });
