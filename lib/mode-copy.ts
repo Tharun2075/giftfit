@@ -16,6 +16,10 @@ type Copy = {
   closed: string;
   expired: string;
   kept: string; // under the finished pictures
+  /** The giver's page once the results are gone: deleted by the recipient, or timed out. */
+  giverErased: { title: string; text: (name: string) => string };
+  giverExpired: string;
+  giverKept: string; // under the finished pictures on the giver's page
   waiting: (n: number, who: string) => string;
   /** ready: pieces finished so far. mock: name only what has really happened; the last one is now. */
   steps: (ready: number, n: number) => string[];
@@ -45,7 +49,7 @@ export const COPY: Record<Mode, Copy> = {
     how: (n) => `You take one selfie; an AI makes a try-on preview${n > 1 ? " of each piece" : ""}.`,
     retention: () => [
       "Your selfie goes only to the try-on service (Clothsy AI). Giftfit does not store it, and the giver never sees it.",
-      "Clothsy AI keeps your photo and the try-on results for 90 days, then deletes them. In that time it uses them to check quality and to train its AI. Deleting them does not undo that training.",
+      "Clothsy AI keeps your photo, the product image and the try-on results for 90 days, then deletes them. In that time it uses them to check quality and to train its AI. Deleting them does not undo that training.",
       "If no try-on starts, Clothsy AI deletes the uploaded photo within 35 days.",
       "Giftfit keeps the results for 24 hours, then deletes them. You can delete Giftfit's copy sooner.",
       "Giftfit itself never uses your photo for training.",
@@ -54,6 +58,12 @@ export const COPY: Record<Mode, Copy> = {
     closed: `Giftfit did not store your photo and has deleted any results it had. Clothsy AI may keep its copies for up to 90 days and use them to train its AI. ${ASK}`,
     expired: `Giftfit has deleted any results it had. If you sent a photo, Giftfit did not store it, but Clothsy AI may keep its copies for up to 90 days and use them to train its AI. ${ASK}`,
     kept: "Giftfit deletes the pictures after 24 hours.",
+    giverErased: {
+      title: "These results were deleted from Giftfit",
+      text: (name) => `${name} deleted them, so this link no longer shows them. Clothsy AI may keep its copies for up to 90 days and use them to train its AI.`,
+    },
+    giverExpired: "Giftfit keeps results for 24 hours and links for 7 days. If a photo was sent, Clothsy AI may keep its copies for up to 90 days and use them to train its AI.",
+    giverKept: "Giftfit deletes these results 24 hours after they were made. Clothsy AI may keep its copies for up to 90 days.",
     waiting: (n, who) => `Trying ${n > 1 ? `${n} pieces` : "it"} on ${who}`,
     steps: () => ["Photo received", "Fitting the garments", "Settling the drape", "Adding the AI label"],
     working: "fitting...",
@@ -83,6 +93,9 @@ export const COPY: Record<Mode, Copy> = {
     closed: "The photo you sent has been deleted.",
     expired: "Any photo you sent and any finished pictures have been deleted.",
     kept: "The pictures are deleted after 24 hours.",
+    giverErased: { title: "These results were deleted", text: (name) => `${name} deleted them. Nobody can open them any more.` },
+    giverExpired: "Results are kept for 24 hours, links for 7 days.",
+    giverKept: "These results disappear 24 hours after they were made.",
     waiting: (n) => (n > 1 ? `Making ${n} sample pictures` : "Making a sample picture"),
     steps: (ready, n) => ["Photo received", n > 1 ? "Making the pictures" : "Making the picture", ...(ready > 0 ? [`${ready} of ${n} ready`] : [])],
     working: "making...",

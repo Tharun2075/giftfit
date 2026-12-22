@@ -17,6 +17,7 @@ export function GiftWatch({ token }: { token: string }) {
   const done = gift.fittings.filter((f) => f.state === "done");
   const missed = gift.fittings.filter((f) => f.state === "rejected");
   const picked = typeof gift.pick === "number" ? gift.fittings.find((f) => f.idx === gift.pick) : undefined;
+  const copy = COPY[gift.mode];
   if (gift.unavailable)
     return (
       <div className="stack" data-testid="giver-watch" data-state={gift.state}>
@@ -46,7 +47,7 @@ export function GiftWatch({ token }: { token: string }) {
       {gift.state === "rejected" && <div className="card"><h2>{name} is retaking the photo</h2><p className="muted">The last photo did not give a try-on, so we asked for a new one.</p></div>}
       {gift.state === "done" && (
         <div className="stack">
-          <h2>{picked ? `${name} picked the ${picked.garment.title.toLowerCase()}` : gift.pick === "none" ? `${name} passed on these` : COPY[gift.mode].doneFor(name, done.length)}</h2>
+          <h2>{picked ? `${name} picked the ${picked.garment.title.toLowerCase()}` : gift.pick === "none" ? `${name} passed on these` : copy.doneFor(name, done.length)}</h2>
           <p className="note" data-testid="pick-status">
             {picked ? `${name}'s pick` : gift.pick === "none" ? "None felt right, so nothing to buy. You could pick something else." : `Waiting for ${name} to pick a favourite.`}
           </p>
@@ -58,13 +59,13 @@ export function GiftWatch({ token }: { token: string }) {
               </div>
             ))}
           </div>
-          {missed.map((f) => <p key={f.idx} className="note">The {f.garment.title.toLowerCase()} could not be tried on.{COPY[gift.mode].noCredit}</p>)}
+          {missed.map((f) => <p key={f.idx} className="note">The {f.garment.title.toLowerCase()} could not be tried on.{copy.noCredit}</p>)}
           {picked && <div className="row"><button className="btn" data-testid="wrap">Wrap it ({picked.garment.price})</button></div>}
-          <p className="note">These results disappear 24 hours after they were made.</p>
+          <p className="note">{copy.giverKept}</p>
         </div>
       )}
       {gift.state === "declined" && <div className="card"><h2>{name} passed on this one</h2><p className="muted">You could pick something else.</p></div>}
-      {gift.state === "expired" && <div className="card" data-testid="expired"><h2>{gift.erased ? "These results were deleted" : "This fitting has expired"}</h2><p className="muted">{gift.erased ? `${name} deleted them. Nobody can open them any more.` : "Results are kept for 24 hours, links for 7 days."}</p></div>}
+      {gift.state === "expired" && <div className="card" data-testid="expired"><h2>{gift.erased ? copy.giverErased.title : "This fitting has expired"}</h2><p className="muted">{gift.erased ? copy.giverErased.text(name) : copy.giverExpired}</p></div>}
       {gift.state !== "created" && <p className="note"><a href={`/log?token=${token}`}>Request log for this gift</a></p>}
     </div>
   );

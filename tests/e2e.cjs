@@ -885,9 +885,11 @@ async function scopedLog(req, tok) {
     check("T12 footer, page description and log text follow the mode on every page (same build, both modes)", foot.length === 4 && foot.every(Boolean) && footMock.length === 4 && footMock.every(Boolean), `live=${foot} mock=${footMock}`);
     // A finished picture keeps the file name of the mode that made it, whatever mode the server is in now.
     const names = [];
+    let made2;
     const aiPic = await sharp({ create: { width: 64, height: 64, channels: 3, background: "#FAF6F1" } }).jpeg().withXmp('<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" Iptc4xmpExt:DigitalSourceType="http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia"/></rdf:RDF></x:xmpmeta>').toBuffer();
     for (const pic of [aiPic, globalThis.t1.bytes]) {
       const done = await (await req.post(`${B}/api/gifts`, { data: { garmentIds: ["printed-tunic"], recipientName: "Arjun", giverName: "Maya" } })).json();
+      made2 = done;
       const tok = done.recipientPath.split("/").pop();
       const c = createClient({ url: `file:${file}` });
       const id = (await c.execute({ sql: "SELECT id FROM gifts WHERE recipient_token=?", args: [tok] })).rows[0].id;
@@ -911,22 +913,36 @@ async function scopedLog(req, tok) {
     const wide = [await fits()];
     await p.screenshot({ path: `${OUT}/t12-live-consent.png`, fullPage: true });
     // The closed screens after a photo was sent: declined, erased, timed out.
-    const ends = [];
+    const ends = [], giverEnds = [];
     for (const [state, code] of [["declined", null], ["expired", "ERASED"], ["expired", null]]) {
       const c = createClient({ url: `file:${file}`, timeout: 5000 });
       await c.execute({ sql: "UPDATE gifts SET state=?, reject_code=?, attempt=1, version=version+1 WHERE recipient_token=?", args: [state, code, made.recipientPath.split("/").pop()] });
       c.close();
       await p.goto(B + made.recipientPath);
       ends.push(await p.locator(`[data-testid="${state}"]`).innerText());
+      if (state === "expired") {
+        const gp = await phone2Ctx.newPage();
+        await gp.goto(B + made.giverPath);
+        giverEnds.push(await gp.locator('[data-testid="expired"]').innerText());
+        if (code) await gp.screenshot({ path: `${OUT}/t12-live-giver-erased.png` });
+        await gp.close();
+      }
       wide.push(await fits());
       await p.screenshot({ path: `${OUT}/t12-live-${code || state}.png`.toLowerCase(), fullPage: false });
     }
     check("T12 live mode: declined, erased and expired screens say what Giftfit deleted, that Clothsy AI may keep its copies up to 90 days and train on them, and whom to ask; nothing wider than a phone",
       /^Your results were deleted/.test(ends[1]) && /^This fitting has expired/.test(ends[2]) && ends.every((t) => /Giftfit (did not store your photo and )?has deleted any results it had/.test(t) && /Clothsy AI may keep its copies for up to 90 days and use them to train its AI\. To ask for earlier deletion, write to info@thatched\.ai\./.test(t) && !/35 days/.test(t)) && wide.length === 4 && wide.every(Boolean), `fits=${wide}`);
+    // The giver's page must not say the pictures are gone everywhere: Clothsy may keep its copies.
+    const doneTok = made2.giverPath, dg = await phone2Ctx.newPage();
+    await dg.goto(B + doneTok);
+    await dg.locator('[data-testid="giver-fit-0"]').waitFor();
+    const doneText = await dg.locator('[data-testid="giver-watch"]').innerText();
+    await dg.close();
+    check("T12 live mode: the giver's erased, expired and finished pages say Clothsy AI may keep copies up to 90 days, never that nobody can open them", giverEnds.length === 2 && /^These results were deleted from Giftfit\s+Arjun deleted them, so this link no longer shows them\./.test(giverEnds[0]) && /^This fitting has expired/.test(giverEnds[1]) && [...giverEnds, doneText].every((t) => /up to 90 days/.test(t) && !/Nobody can open them|results disappear/.test(t)), giverEnds.join(" | ").replace(/\s+/g, " "));
     await p.waitForTimeout(500);
     const all = (await Promise.all(served)).join("\n") + (await p.content());
     await p.close();
-    check("T12 live mode: before consent the page says Clothsy AI keeps photo and results 90 days and trains its AI on them, unused uploads 35 days, Giftfit's copy 24 hours; no demo wording", /goes only to the try-on service \(Clothsy AI\)/.test(live) && /Giftfit does not store it/.test(live) && /Clothsy AI keeps your photo and the try-on results for 90 days, then deletes them\. In that time it uses them to check quality and to train its AI\. Deleting them does not undo that training\./.test(live) && /If no try-on starts, Clothsy AI deletes the uploaded photo within 35 days\./.test(live) && /Giftfit keeps the results for 24 hours/.test(live) && before && /an AI makes a try-on preview/.test(card) && !/Sample mode|10 minutes|not a real AI/.test(card));
+    check("T12 live mode: before consent the page says Clothsy AI keeps photo and results 90 days and trains its AI on them, unused uploads 35 days, Giftfit's copy 24 hours; no demo wording", /goes only to the try-on service \(Clothsy AI\)/.test(live) && /Giftfit does not store it/.test(live) && /Clothsy AI keeps your photo, the product image and the try-on results for 90 days, then deletes them\. In that time it uses them to check quality and to train its AI\. Deleting them does not undo that training\./.test(live) && /If no try-on starts, Clothsy AI deletes the uploaded photo within 35 days\./.test(live) && /Giftfit keeps the results for 24 hours/.test(live) && before && /an AI makes a try-on preview/.test(card) && !/Sample mode|10 minutes|not a real AI/.test(card));
     check("T12 live mode: the key is not in anything sent to the page", all.length > 1000 && !all.includes("SENTINEL") && !all.includes("CLOTHSY_API_KEY"), `${all.length} chars searched`);
   } catch (e) {
     check("T12", false, String(e).slice(0, 300));
@@ -1035,6 +1051,20 @@ async function scopedLog(req, tok) {
     if (srv16) { srv16.kill(); await new Promise((r) => (srv16.exitCode !== null || srv16.signalCode ? r() : srv16.once("exit", r))); }
     if (fake) { fake.closeAllConnections(); fake.close(); }
     fs.rmSync(tmp16, { recursive: true, force: true });
+  }
+
+  // Sample mode sends nothing to Clothsy, so the giver's page after an erase may say the results are gone.
+  try {
+    const x = await newGift(req, "Arjun", SHORT);
+    await act(x.r, "consent", { consent: true, adult: true });
+    await act(x.r, "erase");
+    const gp = await phone2Ctx.newPage();
+    await gp.goto(`${URL}/g/${x.g}`);
+    const t = (await gp.locator('[data-testid="expired"]').innerText()).replace(/\s+/g, " ").trim();
+    await gp.close();
+    check("T12 sample mode: the giver's page after an erase reads as before", t === "These results were deleted Arjun deleted them. Nobody can open them any more.", t);
+  } catch (e) {
+    check("T12 sample mode giver page", false, String(e).slice(0, 300));
   }
 
   // ---------- T2d poll after expiry -> "this fitting has expired", no bytes ----------
