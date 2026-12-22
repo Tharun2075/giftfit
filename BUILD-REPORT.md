@@ -2,7 +2,7 @@
 
 ## Photo privacy and mock picture fix (2026-12-22)
 
-68/68 checks pass on the production build (mock adapter), plus tsc, next build and brand-check.
+76/76 checks pass on the production build (mock adapter), plus tsc, next build and brand-check.
 - Correction to the notes below: "never stored by Giftfit" was wrong in mock mode. The mock wrote every selfie to our mock_images table and nothing deleted it. Selfies are now deleted when the gift leaves `fitting`, within 10 minutes at the latest, and old leftovers are purged at server start (T11, T12).
 - The consent, declined and expired texts now depend on the mode sent by the server.
 - Mock pictures are now a paper-doll collage: an opaque cut-out with a white edge and a small shadow, below the chin, never bent to the body (T13; the test fails on the old see-through rendering). When no face is found, the whole photo is shown smaller and the cut-out lies beside it, so a missed face is never covered (T13).

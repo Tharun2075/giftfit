@@ -73,55 +73,56 @@ A gift costs **1 to 3 Clothsy try-ons** (one per shortlisted piece). Rejected ph
 
 ## Request log of a test run (mock mode: no call reached Clothsy AI)
 
-Each gift has its own log page at `/log?token=<gift token>` ([screenshot](docs/request-log.png)). The excerpts below (taken before the overshirt's title was shortened) are pasted from that log for three test gifts in the browser suite, with `CLOTHSY_MODE=mock` and `MOCK_LATENCY_MS=5000` (times in UTC). The log stores no image ids, no photos and no result links (the download is logged as `/result-download`).
+Each gift has its own log page at `/log?token=<gift token>` ([screenshot](docs/request-log.png)). The excerpts below are pasted from that log for three test gifts in the browser suite, with `CLOTHSY_MODE=mock` and `MOCK_LATENCY_MS=5000` (times in UTC). The log stores no image ids, no photos and no result links (the download is logged as `/result-download`).
 
 T1: three pieces. The four `POST /images` are the selfie, once, and the three garment pictures. Then three parallel try-ons, each with `consent: true` and its own key. The stand-in finishes them one at a time, 4.5 s apart:
 
 ```
-14:44:37.149  POST /images               -                                              try 1  201  -                      consent=-
-14:44:37.154  POST /images               -                                              try 1  201  -                      consent=-
-14:44:37.157  POST /tryons               gf-065b8293-3f8c-4365-8401-bd240905dc47-a1-g0  try 1  202  -                      consent=true  title="White linen kurta shirt with band collar, long sleeve"
-14:44:37.159  POST /images               -                                              try 1  201  -                      consent=-
-14:44:37.161  POST /tryons               gf-065b8293-3f8c-4365-8401-bd240905dc47-a1-g2  try 1  202  -                      consent=true  title="Grey slub linen short-sleeve notch-neck tunic top"
-14:44:37.163  POST /images               -                                              try 1  201  -                      consent=-
-14:44:37.166  POST /tryons               gf-065b8293-3f8c-4365-8401-bd240905dc47-a1-g1  try 1  202  -                      consent=true  title="Light grey wool-blend overshirt with chest pockets"
-14:44:40.754  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
-14:44:40.754  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
-14:44:40.755  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
-14:44:44.773  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
-14:44:44.773  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
-14:44:44.773  GET  /tryons/{id}          -                                              try 1  200  success                consent=-
-14:44:44.778  GET  /result-download      -                                              try 1  200  -                      consent=-
-14:44:49.071  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
-14:44:49.071  GET  /tryons/{id}          -                                              try 1  200  success                consent=-
-14:44:49.075  GET  /result-download      -                                              try 1  200  -                      consent=-
-14:44:53.247  GET  /tryons/{id}          -                                              try 1  200  success                consent=-
-14:44:53.275  GET  /result-download      -                                              try 1  200  -                      consent=-
+15:52:29.804  POST /images               -                                              try 1  201  -                      consent=-
+15:52:29.812  POST /images               -                                              try 1  201  -                      consent=-
+15:52:29.818  POST /tryons               gf-5655031a-88be-4b62-9d9c-54643b73ea05-a1-g0  try 1  202  -                      consent=true  title="White linen kurta shirt with band collar, long sleeve"
+15:52:29.829  POST /images               -                                              try 1  201  -                      consent=-
+15:52:29.840  POST /tryons               gf-5655031a-88be-4b62-9d9c-54643b73ea05-a1-g1  try 1  202  -                      consent=true  title="Tan overshirt with chest pockets"
+15:52:29.846  POST /images               -                                              try 1  201  -                      consent=-
+15:52:29.851  POST /tryons               gf-5655031a-88be-4b62-9d9c-54643b73ea05-a1-g2  try 1  202  -                      consent=true  title="Grey slub linen short-sleeve notch-neck tunic top"
+15:52:33.231  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
+15:52:33.232  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
+15:52:33.232  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
+15:52:37.254  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
+15:52:37.254  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
+15:52:37.254  GET  /tryons/{id}          -                                              try 1  200  success                consent=-
+15:52:37.259  GET  /result-download      -                                              try 1  200  -                      consent=-
+15:52:39.762  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
+15:52:39.762  GET  /tryons/{id}          -                                              try 1  200  success                consent=-
+15:52:39.768  GET  /result-download      -                                              try 1  200  -                      consent=-
+15:52:43.670  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
+15:52:46.218  GET  /tryons/{id}          -                                              try 1  200  success                consent=-
+15:52:46.223  GET  /result-download      -                                              try 1  200  -                      consent=-
 ```
 
 T2c: `RATE_LIMITED` twice, then accepted. All three tries use the **same** Idempotency-Key, so the piece is charged once:
 
 ```
-14:45:24.473  POST /images               -                                              try 1  201  -                      consent=-
-14:45:24.476  POST /tryons               gf-6179a076-9444-478f-bc01-b5c819407c22-a1-g0  try 1  429  RATE_LIMITED           consent=true  title="Pale blue printed kurti tunic with paisley and fern border" retry-after=1s
-14:45:25.479  POST /tryons               gf-6179a076-9444-478f-bc01-b5c819407c22-a1-g0  try 2  429  RATE_LIMITED           consent=true  title="Pale blue printed kurti tunic with paisley and fern border" retry-after=1s
-14:45:26.483  POST /tryons               gf-6179a076-9444-478f-bc01-b5c819407c22-a1-g0  try 3  202  -                      consent=true  title="Pale blue printed kurti tunic with paisley and fern border"
-14:45:29.501  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
-14:45:32.518  GET  /tryons/{id}          -                                              try 1  200  success                consent=-
-14:45:32.520  GET  /result-download      -                                              try 1  200  -                      consent=-
+15:53:17.367  POST /images               -                                              try 1  201  -                      consent=-
+15:53:17.372  POST /tryons               gf-86d64614-d1b3-423d-8951-50426852f974-a1-g0  try 1  429  RATE_LIMITED           consent=true  title="Pale blue printed kurti tunic with paisley and fern border" retry-after=1s
+15:53:18.379  POST /tryons               gf-86d64614-d1b3-423d-8951-50426852f974-a1-g0  try 2  429  RATE_LIMITED           consent=true  title="Pale blue printed kurti tunic with paisley and fern border" retry-after=1s
+15:53:19.386  POST /tryons               gf-86d64614-d1b3-423d-8951-50426852f974-a1-g0  try 3  202  -                      consent=true  title="Pale blue printed kurti tunic with paisley and fern border"
+15:53:22.412  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
+15:53:25.428  GET  /tryons/{id}          -                                              try 1  200  success                consent=-
+15:53:25.430  GET  /result-download      -                                              try 1  200  -                      consent=-
 ```
 
 T2b: `PERSON_PHOTO_REJECTED`. The recipient sees the API's reason and retakes the photo; attempt 2 gets a new key (`-a2-`):
 
 ```
-14:45:15.024  POST /images               -                                              try 1  201  -                      consent=-
-14:45:15.031  POST /images               -                                              try 1  201  -                      consent=-
-14:45:15.044  POST /tryons               gf-99075ecb-59bc-40de-8f30-568ab7d0a595-a1-g0  try 1  422  PERSON_PHOTO_REJECTED  consent=true  title="Pale blue printed kurti tunic with paisley and fern border"
-14:45:15.614  POST /images               -                                              try 1  201  -                      consent=-
-14:45:15.625  POST /tryons               gf-99075ecb-59bc-40de-8f30-568ab7d0a595-a2-g0  try 1  202  -                      consent=true  title="Pale blue printed kurti tunic with paisley and fern border"
-14:45:19.532  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
-14:45:23.575  GET  /tryons/{id}          -                                              try 1  200  success                consent=-
-14:45:23.699  GET  /result-download      -                                              try 1  200  -                      consent=-
+15:53:08.572  POST /images               -                                              try 1  201  -                      consent=-
+15:53:08.577  POST /images               -                                              try 1  201  -                      consent=-
+15:53:08.583  POST /tryons               gf-108de45e-827d-4613-9dad-9b25c49bc908-a1-g0  try 1  422  PERSON_PHOTO_REJECTED  consent=true  title="Pale blue printed kurti tunic with paisley and fern border"
+15:53:08.974  POST /images               -                                              try 1  201  -                      consent=-
+15:53:08.979  POST /tryons               gf-108de45e-827d-4613-9dad-9b25c49bc908-a2-g0  try 1  202  -                      consent=true  title="Pale blue printed kurti tunic with paisley and fern border"
+15:53:12.904  GET  /tryons/{id}          -                                              try 1  200  pending                consent=-
+15:53:16.921  GET  /tryons/{id}          -                                              try 1  200  success                consent=-
+15:53:16.925  GET  /result-download      -                                              try 1  200  -                      consent=-
 ```
 
 ## Tests
@@ -151,7 +152,7 @@ Start the production build in mock mode with the test hooks on, then run the bro
 | T14 | On a phone, each new step's heading comes into view and takes the focus, with no smooth scrolling under reduced motion. The mock screens show no seconds, speed, credit or AI claim. Each step starts at its heading, not at the page footer, and stops on a clean edge. The mock wait strip shows only states that have happened, each on one line. Deleted results are called deleted, not expired. The mock picture keeps the whole head of tall, wide, off-centre and rotated photos, not stretched. `/demo` is Maya's gift of the white shirt, tan overshirt and grey linen henley to Arjun. | PASS |
 | T15 | A stored gift whose garment has left the catalogue: both pages open with a plain message, and nothing can be fitted, shown or picked. Erase and decline still return success and delete the selfie and the pictures, while fitting and when finished. Expiry and the 9 minute limit do too. Opening the link mid-fitting stops the fitting and deletes the selfie. | PASS |
 
-68/68 checks pass, plus T8, `tsc --noEmit` and `brand-check`.
+76/76 checks pass, plus T8, `tsc --noEmit` and `brand-check`.
 
 ## Limits
 
