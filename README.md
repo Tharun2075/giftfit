@@ -2,11 +2,11 @@
 
 **Live demo: https://giftfit-27k1.onrender.com** (mock try-on mode: it never calls Clothsy AI, and the result is a garment picture laid on the photo below the chin, or beside the photo when no face is found; open `/demo` to play both phones on one screen). Free hosting: the first visit after 15 idle minutes takes about a minute to wake, and demo gifts reset when the server sleeps.
 
-**Giftfit is a gifting app built on the Clothsy AI virtual try-on API** (HackTheFashion Global'26, track: Try-On Commerce). The giver shortlists up to three pieces and sends a link. The recipient says yes on their own phone (18+), takes one selfie, and Clothsy AI tries every piece on them. They tap a favourite, and the giver sees the try-ons and the pick before paying. The giver gets an answer from the person who will wear it. The giver sees the finished try-on pictures, never the selfie file.
+**Giftfit is a gifting app built on the Clothsy AI virtual try-on API** (HackTheFashion Global'26, track: Try-On Commerce). The giver shortlists up to three pieces and sends a link. The recipient says yes on their own phone (18+), takes one selfie, and sees every piece in a picture of themselves. They tap a favourite, and the giver sees the try-ons and the pick before paying. The giver gets an answer from the person who will wear it. The giver sees the finished try-on pictures, never the selfie file.
 
 **Why:** ask your brother what he wants for his birthday and he says, "Anything's fine." Send him a photo of a shirt and he says, "Nice." He has never seen himself in it. Giftfit lets him look before you buy. It costs some of the surprise, and it does not check size: the giver still has to.
 
-Try-on by Clothsy AI
+**Today it runs in sample mode.** The code calls Clothsy AI through the official `clothsy-ai` SDK, but we never had an API key: the free contest keys are closed, and on 25 December 2026 the organisers announced that the try-on service was temporarily down. So the calls go to a stand-in inside our own server, and every picture is captioned "Sample picture, not a real try-on". Live mode has never been run against the real service.
 
 ![Giver shortlists three pieces](docs/giver.png)
 
