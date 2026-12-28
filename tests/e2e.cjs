@@ -1,7 +1,7 @@
 // Giftfit end-to-end tests T1, T2a-d, T3 against a running server (mock adapter).
 // Run: URL=http://host:port ADMIN=<LOG_ADMIN_TOKEN> node tests/e2e.cjs   (CDP_URL=http://... to attach to a running Chrome)
 // Needs the server started with GIFTFIT_TEST_HOOKS=1, CLOTHSY_MODE=mock and LOG_ADMIN_TOKEN=<same as ADMIN>.
-// Covers T1 (3-garment shortlist, two phones), T2a-g, T3, T9-T18. T8 is a build grep (see README).
+// Covers T1 (3-garment shortlist, two phones), T2a-g, T3, T9-T20. T8 is a build grep (see README).
 // T11-T12 read the database files, so run this on the same machine as the server. T12 and T16 start their own live-mode servers; T16 also starts a fake Clothsy, so no real one is called.
 const { chromium } = require("playwright");
 const fs = require("fs");
@@ -292,7 +292,7 @@ async function scopedLog(req, tok) {
     const info = await hook(req, { op: "gift", kind: "r", token: gft.r });
     const cr = creates(info);
     check("T2e one garment rejected, two done -> gift done with 2 results, 2 charges", g.state === "done" && g.fittings.filter((f) => f.state === "done").length === 2 && g.fittings.filter((f) => f.state === "rejected").length === 1 && cr.length === 3 && cr.filter((c) => c.code === "GARMENT_REJECTED").length === 1 && info.charged === 2, `fittings=${g.fittings.map((f) => f.state).join(",")} charged=${info.charged}`);
-    check("T2e recipient told which piece failed; giver gets generic note only", /could not be tried on/.test(missed) && !JSON.stringify(g).includes("virtually"), missed.slice(0, 100));
+    check("T2e recipient told which piece failed; giver gets generic note only", /There is no sample picture for the .+: /.test(missed) && !JSON.stringify(g).includes("virtually"), missed.slice(0, 100));
   } catch (e) {
     check("T2e", false, String(e).slice(0, 300));
   }
@@ -904,6 +904,94 @@ async function scopedLog(req, tok) {
     check("T18", false, String(e).slice(0, 300));
   }
 
+  // Nobody is dressed in sample mode, so no screen and no server answer may say so.
+  try {
+    const DRESSED = /tried on|on themselves|\bon you\b|\bon them\b|one try-on|try (it|them|all)\b|give a try-on|(finished|the) try-ons are not|finished try-ons|AI try-on/i;
+    const seen = [], p = await phone2Ctx.newPage(), g = await phone2Ctx.newPage();
+    const read = async (pg, where) => {
+      const t = ((await pg.locator("body").innerText()) + " " + (await pg.locator('meta[name="description"]').getAttribute("content"))).replace(/\s+/g, " ");
+      const bad = t.match(DRESSED);
+      seen.push({ where, s: bad ? t.slice(Math.max(0, bad.index - 40), bad.index + 40) : t.length > 200 ? "" : "page is empty" });
+    };
+    const answer = async (where, res, status) => { const e = (await res.json()).error || ""; seen.push({ where, s: res.status() === status && e && !DRESSED.test(e) ? "" : `${res.status()} ${e}` }); };
+    for (const url of ["/", "/demo"]) { await p.goto(URL + url); await read(p, url); }
+    const one = await newGift(req, "Arjun", ["printed-tunic"]);
+    await p.goto(`${URL}/r/${one.r}`); await p.waitForSelector('[data-testid="consent"]'); await read(p, "yes page, 1 piece");
+    await g.goto(`${URL}/g/${one.g}`); await g.waitForSelector('[data-testid="recipient-link"]'); await read(g, "giver, link, 1 piece");
+    await hook(req, { op: "retire-garment", token: one.r });
+    for (const [pg, url] of [[p, `/r/${one.r}`], [g, `/g/${one.g}`]]) { await pg.goto(URL + url); await pg.waitForSelector('[data-testid="unavailable"]'); await read(pg, `${url.slice(0, 2)} piece gone`); }
+    const x = await newGift(req, "Arjun", SHORT);
+    const send = () => req.post(`${URL}/api/gifts/r/${x.r}/fit`, { multipart: { photo: { name: "me.jpg", mimeType: "image/jpeg", buffer: person } } });
+    await p.goto(`${URL}/r/${x.r}`); await p.waitForSelector('[data-testid="consent"]'); await read(p, "yes page, 3 pieces");
+    await g.goto(`${URL}/g/${x.g}`); await g.waitForSelector('[data-testid="recipient-link"]'); await read(g, "giver, link");
+    await p.click('[data-testid="consent"]'); await p.waitForSelector('[data-testid="upload"]', { state: "attached" }); await read(p, "photo step");
+    await hook(req, { op: "faults", faults: ["PERSON_PHOTO_REJECTED"] });
+    await send(); await waitState(req, "r", x.r, ["rejected"]);
+    await p.waitForSelector('[data-testid="retake"]'); await read(p, "retake");
+    await g.waitForSelector('[data-state="rejected"]'); await read(g, "giver, retake");
+    await hook(req, { op: "faults", faults: ["GARMENT_REJECTED"] }); // one of the three pieces gets no picture
+    await send();
+    await p.waitForSelector('[data-testid="progress"]'); await read(p, "waiting");
+    await g.waitForSelector('[data-testid="progress"]'); await read(g, "giver, waiting");
+    await answer("pick too early", await req.post(`${URL}/api/gifts/r/${x.r}/pick`, { data: { pick: 0 } }), 409);
+    await answer("photo twice", await send(), 409);
+    await waitState(req, "r", x.r, ["done"]);
+    for (const [pg, w] of [[p, "pictures"], [g, "giver, pictures"]]) { await pg.waitForFunction(() => document.querySelectorAll('[data-testid="result-img"]').length === 2); await read(pg, w); }
+    await answer("no such piece", await req.post(`${URL}/api/gifts/r/${x.r}/pick`, { data: { pick: 9 } }), 400);
+    await p.close(); await g.close();
+    check("T18 sample mode: no page and no server answer says the clothes were tried on or shown on the person", seen.length === 18 && seen.every((x) => !x.s), `${seen.length} places; ` + seen.filter((x) => x.s).map((x) => `${x.where}: ${x.s}`).join(" | "));
+  } catch (e) {
+    check("T18 wording", false, String(e).slice(0, 300));
+  } finally {
+    await hook(req, { op: "faults", faults: [] });
+  }
+
+  // ---------- T19 "Wrap it" does what it says ----------
+  try {
+    const x = await newGift(req, "Arjun", ["printed-tunic", "tan-overshirt"]);
+    await req.post(`${URL}/api/gifts/r/${x.r}/consent`, { data: { consent: true, adult: true } });
+    await req.post(`${URL}/api/gifts/r/${x.r}/fit`, { multipart: { photo: { name: "me.jpg", mimeType: "image/jpeg", buffer: person } } });
+    await waitState(req, "r", x.r, ["done"]);
+    const pick = (n) => req.post(`${URL}/api/gifts/r/${x.r}/pick`, { data: { pick: n } });
+    await pick(1);
+    const p = await phone2Ctx.newPage();
+    await p.goto(`${URL}/g/${x.g}`);
+    const btn = p.locator('[data-testid="wrap"]'), status = p.getByRole("status");
+    await btn.waitFor();
+    const before = [(await btn.innerText()).trim(), await status.count(), (await status.allInnerTexts()).join("").trim()];
+    await btn.focus();
+    await p.keyboard.press("Enter");
+    await p.waitForTimeout(300);
+    const after = [(await btn.innerText()).trim(), (await status.allInnerTexts()).join("").trim()];
+    const fits = await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    await btn.scrollIntoViewIfNeeded();
+    await p.screenshot({ path: `${OUT}/t19-wrapped.png` });
+    await p.waitForTimeout(4000); // the page asks for news every few seconds: the state must stay
+    const stays = (await btn.innerText()).trim();
+    await pick(0); // he changes his mind: the new pick is not wrapped yet
+    const again = await p.waitForFunction(() => /^Wrap it/.test(document.querySelector('[data-testid="wrap"]')?.textContent || ""), null, { timeout: 10000 }).then(() => true, () => false);
+    await p.close();
+    check("T19 Wrap it: one press (keyboard too) shows Wrapped, a status region says it and that nothing was bought, a new pick starts unwrapped", /^Wrap it \(/.test(before[0]) && before[1] === 1 && before[2] === "" && /Wrapped$/.test(after[0]) && /^Wrapped: the tan overshirt.* for Arjun\. .*nothing was bought/.test(after[1]) && /Wrapped$/.test(stays) && fits && again, JSON.stringify({ before, after, stays, again }));
+  } catch (e) {
+    check("T19", false, String(e).slice(0, 300));
+  }
+
+  // ---------- T20 a broken request body is the sender's mistake: 400, never 500 ----------
+  try {
+    const x = await newGift(req), json = { "Content-Type": "application/json" }, got = [];
+    for (const path of ["", `/r/${x.r}/consent`, `/r/${x.r}/pick`]) for (const data of ["{broken", "null", ""]) {
+      const r = await fetch(`${URL}/api/gifts${path}`, { method: "POST", headers: json, body: data });
+      const j = await r.json();
+      got.push({ ok: r.status === 400 && j.code === "BAD_JSON" && j.error.length < 60, s: `${path.split("/").pop() || "gifts"} ${JSON.stringify(data)}: ${r.status}` });
+    }
+    const f = await fetch(`${URL}/api/gifts/r/${x.r}/fit`, { method: "POST", headers: json, body: "{broken" });
+    got.push({ ok: f.status === 400 && (await f.json()).code === "PHOTO_REQUIRED", s: `fit: ${f.status}` });
+    const st = await (await req.get(`${URL}/api/gifts/r/${x.r}`)).json();
+    check("T20 broken, null or empty bodies to the POST routes answer 400 with a short message, and the gift is untouched", got.every((g) => g.ok) && st.state === "created", got.map((g) => g.s).join(" | "));
+  } catch (e) {
+    check("T20", false, String(e).slice(0, 300));
+  }
+
   try {
     const p = await phoneCtx.newPage();
     let body = null;
@@ -986,7 +1074,22 @@ async function scopedLog(req, tok) {
     await mp.goto(URL + mg.recipientPath);
     const btnMock = (await mp.locator('[data-testid="consent"]').innerText()).trim();
     await mp.close();
-    check("T12 the consent button itself names AI training by Clothsy in live mode, and only there", btn === "I am 18 or over, agree to try them on, and agree that Clothsy AI may train its AI on my photo and results" && btnMock === "I am 18 or over and agree to try them on", `live="${btn}" mock="${btnMock}"`);
+    check("T12 the consent button itself names AI training by Clothsy in live mode, and only there", btn === "I am 18 or over, agree to try them on, and agree that Clothsy AI may train its AI on my photo and results" && btnMock === "I am 18 or over and agree that my photo is used to make the sample pictures", `live="${btn}" mock="${btnMock}"`);
+    // The same build in live mode keeps its own words, letter for letter.
+    const lp = await phoneCtx.newPage();
+    await lp.goto(B + "/");
+    const words = async (pg) => (await pg.locator("main").innerText()).replace(/\s+/g, " ");
+    const homeLive = (await words(lp)) + " " + (await lp.locator('meta[name="description"]').getAttribute("content"));
+    await lp.goto(B + made.giverPath);
+    await lp.locator('[data-testid="recipient-link"]').waitFor();
+    const giverLive = await words(lp);
+    await lp.close();
+    const lost = [
+      ...["Gift clothes they have already tried on. Shortlist up to three pieces", "They tap once, take one selfie on their own phone, see every piece on themselves and pick a favourite. You see the results and their pick before you pay.", "0 of 3 picked. They try all of them with one selfie and choose a favourite.", "The selfie itself is never shown to you. Each piece is one try-on.", "Gift clothes they have already tried on. AI try-on by Clothsy AI."].filter((t) => !homeLive.includes(t)),
+      ...["They choose whether to try them on; nothing happens without their yes."].filter((t) => !giverLive.includes(t)),
+      ...["See them on you before Maya buys. You take one selfie; an AI makes a try-on preview of each piece. You pick a favourite, and Maya sees the results and your pick."].filter((t) => !card.replace(/\s+/g, " ").includes(t)),
+    ];
+    check("T12 live mode: home, the giver's page and the yes page keep the live words", lost.length === 0, lost.join(" | "));
     const fits = () => p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     const before = await p.locator('[data-testid="retention"]').evaluate((ul) => !!(ul.compareDocumentPosition(document.querySelector('[data-testid="consent"]')) & Node.DOCUMENT_POSITION_FOLLOWING));
     const wide = [await fits()];
