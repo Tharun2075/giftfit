@@ -9,6 +9,7 @@ import { ResultReveal } from "./ResultReveal";
 export function GiftWatch({ token }: { token: string }) {
   const { gift, error, skew } = usePoll("g", token);
   const [copied, setCopied] = useState(false);
+  const [wrapped, setWrapped] = useState<number | null>(null); // the piece that was wrapped; a new pick starts unwrapped
   if (error && !gift) return <p className="alert" role="alert">{error}</p>;
   if (!gift) return <p className="muted">Loading the gift...</p>;
   const link = typeof window !== "undefined" ? `${window.location.origin}${gift.recipientPath}` : gift.recipientPath!;
@@ -60,7 +61,16 @@ export function GiftWatch({ token }: { token: string }) {
             ))}
           </div>
           {missed.map((f) => <p key={f.idx} className="note">{copy.missed(f.garment.title.toLowerCase())}.{copy.noCredit}</p>)}
-          {picked && <div className="row"><button className="btn" data-testid="wrap">Wrap it ({picked.garment.price})</button></div>}
+          {picked && (
+            <div className="row">
+              <button className={wrapped === picked.idx ? "btn secondary" : "btn"} aria-disabled={wrapped === picked.idx} onClick={() => setWrapped(picked.idx)} data-testid="wrap">
+                {wrapped === picked.idx ? "✓ Wrapped" : `Wrap it (${picked.garment.price})`}
+              </button>
+              <p className="note" role="status" data-testid="wrap-status">
+                {wrapped === picked.idx ? `Wrapped: the ${picked.garment.title.toLowerCase()} for ${name}. There is no shop behind this button, so nothing was bought or charged.` : ""}
+              </p>
+            </div>
+          )}
           <p className="note">{copy.giverKept}</p>
         </div>
       )}
