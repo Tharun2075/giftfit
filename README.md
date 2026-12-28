@@ -2,11 +2,11 @@
 
 **Live demo: https://giftfit-27k1.onrender.com** (mock try-on mode: it never calls Clothsy AI, and the result is a garment picture laid on the photo below the chin, or beside the photo when no face is found; open `/demo` to play both phones on one screen). Free hosting: the first visit after 15 idle minutes takes about a minute to wake, and demo gifts reset when the server sleeps.
 
-**Today it runs in sample mode.** The code calls Clothsy AI through the official `clothsy-ai` SDK, but we never had an API key: the free contest keys are closed, and on 25 December 2026 the organisers announced that the try-on service was temporarily down. So the calls go to a stand-in inside our own server, and every picture is captioned "Sample picture, not a real try-on". Live mode has never been run against the real service.
+**Today it runs in sample mode.** The code calls Clothsy AI through the official `clothsy-ai` SDK, but I have no API key. I asked for a contest key on 14 December and the form was accepted, but no key had arrived when I submitted. The free contest keys are closed, and on 25 December 2026 the organisers announced that the try-on service was temporarily down. So the calls go to a stand-in inside Giftfit's own server, and every try-on picture is captioned "Sample picture, not a real try-on". Live mode has never been run against the real service.
 
 **Giftfit is a gifting app written for the Clothsy AI virtual try-on API** (HackTheFashion Global'26, track: Try-On Commerce). The giver shortlists up to three pieces and sends a link. The recipient says yes on their own phone (18+), takes one selfie, and sees every piece in a picture of themselves. They tap a favourite, and the giver sees the try-ons and the pick before paying. The giver gets an answer from the person who will wear it. The giver sees the finished try-on pictures, never the selfie file.
 
-**Why:** ask your brother what he wants for his birthday and he says, "Anything's fine." Send him a photo of a shirt and he says, "Nice." He has never seen himself in it. Giftfit lets him look before you buy. It costs some of the surprise, and it does not check size: the giver still has to.
+**Why:** ask your brother what he wants for his birthday and he says, "Anything's fine." Send him a photo of a shirt and he says, "Nice." He has never seen himself in it. Giftfit lets him look before you buy. In a survey of 1,000 US adults on 15 January 2026, 22% had already returned unwanted holiday gifts, and clothing and accessories were among the most commonly returned items ([CouponFollow, January 2026](https://couponfollow.com/research/holiday-gift-return-trends)). I have not measured whether Giftfit lowers that number. It costs some of the surprise, and it does not check size: the giver still has to.
 
 ![Giver shortlists three pieces](docs/giver.png)
 
@@ -131,7 +131,7 @@ Start the production build in mock mode with the test hooks on, then run the bro
     CLOTHSY_MODE=mock GIFTFIT_TEST_HOOKS=1 MOCK_LATENCY_MS=5000 LOG_ADMIN_TOKEN=<16+ chars> npx next start -p 3000
     URL=http://127.0.0.1:3000 ADMIN=<same token> node tests/e2e.cjs     # CDP_URL=http://127.0.0.1:<port> attaches to a running Chrome
 
-| Test | What it proves | Result (2026-12-22) |
+| Test | What it proves | Result (2026-12-28) |
 |---|---|---|
 | T1 | Giver shortlists 3 (a 4th is disabled). Recipient consents and sends one selfie. 3 POST /tryons, each `consent:true`, own key, 202. 3 results with caption and alt text on both screens. Recipient's pick shows on the giver screen. Result JPEG carries the XMP label for a sample picture, makes no AI claim, and is served as `giftfit-sample-picture.jpg`. | PASS, 3 results |
 | T2a | Two devices tap consent within 1 s and both upload: still exactly 3 POST /tryons and 3 charges for 3 pieces | PASS |
@@ -150,8 +150,10 @@ Start the production build in mock mode with the test hooks on, then run the bro
 | T14 | On a phone, each new step's heading comes into view and takes the focus, with no smooth scrolling under reduced motion. The mock screens show no seconds, speed, credit or AI claim. Each step starts at its heading, not at the page footer, and stops on a clean edge. The mock wait strip shows only states that have happened, each on one line. Deleted results are called deleted, not expired. The mock picture keeps the whole head of tall, wide, off-centre and rotated photos, not stretched. `/demo` is Maya's gift of the white shirt, tan overshirt and grey linen henley to Arjun. | PASS |
 | T15 | A stored gift whose garment has left the catalogue: both pages open with a plain message, and nothing can be fitted, shown or picked. Erase and decline still return success and delete the selfie and the pictures, while fitting and when finished. Expiry and the 9 minute limit do too. Opening the link mid-fitting stops the fitting and deletes the selfie. | PASS |
 | T16 | A live-mode server against a fake Clothsy on the same machine. The recipient declines, then in a second run erases, during a slow selfie upload, a slow garment upload, the wait before a try-on is retried, the wait before the selfie is sent again, and a slow garment upload after a restart. After the close: 0 POST /tryons, the selfie is not sent again, and nothing is stored. A gift left open still gets its 3 try-ons after the same faults. | PASS |
+| T17 | Keyboard only: Tab reaches both photo buttons with a visible outline, Enter opens the file picker, and the photo chosen that way is fitted. | PASS |
+| T18 | Sample mode is said out loud: home, `/demo` and a full gift never credit Clothsy AI with a picture, the sample notice is on the first screen of a phone, and all three result pictures on both phones say they are samples. | PASS |
 
-92/92 checks pass, plus T8, `tsc --noEmit` and `brand-check`.
+95/95 checks pass, plus T8, `tsc --noEmit` and `brand-check`.
 
 ## Limits
 
