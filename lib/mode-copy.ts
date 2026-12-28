@@ -6,6 +6,7 @@
 export type Mode = "mock" | "live";
 type Copy = {
   site: string; // page description
+  notice?: string; // first thing on the home page and /demo, before any picture
   footer: string;
   log: string;
   how: (n: number) => string;
@@ -86,6 +87,7 @@ export const COPY: Record<Mode, Copy> = {
   },
   mock: {
     site: "Gift clothes they have already tried on. Sample mode: pictures are made by a stand-in.",
+    notice: "Sample mode: the try-on pictures are samples made by our stand-in. They are not real try-ons, and Clothsy AI did not make them.",
     footer: "Sample mode: try-on pictures are made by our stand-in, not by Clothsy AI. They show a garment picture on or beside the photo, not how it would fit.",
     log: "Sample mode: these calls go to our stand-in for the Clothsy AI API, not to Clothsy AI, and no real credit is used. Retries are included. Same Idempotency-Key on a retry means one try-on.",
     how: (n) => `This is sample mode: you take one selfie, and we put a picture of ${n > 1 ? "each piece" : "the piece"} on or beside it. It is not a real AI try-on.`,
