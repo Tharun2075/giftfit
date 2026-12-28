@@ -134,8 +134,11 @@ async function scopedLog(req, tok) {
     await giverPhone.goto(`${URL}/g/${giverTok}`);
     await giverPhone.waitForSelector('[data-testid="picked-badge"]');
     await giverPhone.waitForTimeout(1200);
-    await giverPhone.locator('[data-testid="giver-fit-1"]').scrollIntoViewIfNeeded();
-    await phone.locator('[data-testid="pick-1"]').scrollIntoViewIfNeeded();
+    // Start each phone at the top edge of the picked card, so no line of text is cut in half.
+    const cardTop = (el) => { el.style.scrollMarginTop = "16px"; el.scrollIntoView({ block: "start", behavior: "instant" }); };
+    await giverPhone.locator('[data-testid="giver-fit-1"]').evaluate(cardTop);
+    await phone.locator(".pickcard.picked").evaluate(cardTop);
+    await phone.waitForTimeout(300);
     const a = await phone.screenshot();
     const b = await giverPhone.screenshot();
     const W = 390 * 2, H = 844 * 2; // device scale may be 2 or 3; normalise both to 780x1688
@@ -825,6 +828,80 @@ async function scopedLog(req, tok) {
   } catch (e) {
     check("T14 framing", false, String(e).slice(0, 300));
   }
+  // ---------- T17 keyboard only: the photo step ----------
+  try {
+    const p = await giverCtx.newPage(); // desktop size, no touch
+    const x = await newGift(req, "Arjun", ["white-mandarin-shirt"]);
+    await p.goto(`${URL}/r/${x.r}`);
+    await p.click('[data-testid="consent"]');
+    await p.waitForSelector('[data-testid="upload"]', { state: "attached" });
+    const seen = [];
+    let sent = false;
+    for (let i = 0; i < 25 && !sent; i++) {
+      await p.keyboard.press("Tab");
+      const at = await p.evaluate(() => {
+        const el = document.activeElement;
+        if (!el || el.type !== "file") return null;
+        const box = el.closest("label"), s = getComputedStyle(box), r = box.getBoundingClientRect();
+        return { label: box.innerText.trim(), outline: `${s.outlineStyle} ${s.outlineWidth}`, inView: r.top >= 0 && r.bottom <= innerHeight };
+      });
+      if (!at) continue;
+      const picker = p.waitForEvent("filechooser", { timeout: 3000 }).catch(() => null);
+      await p.keyboard.press("Enter");
+      const chooser = await picker;
+      seen.push({ ...at, opens: !!chooser });
+      if (at.label === "Upload a photo" && chooser) { await chooser.setFiles({ name: "me.jpg", mimeType: "image/jpeg", buffer: person }); sent = true; }
+    }
+    check("T17 keyboard: Tab reaches both photo buttons, focus is visible on the button, Enter opens the picker", seen.length === 2 && seen[0].label === "Take a selfie" && seen[1].label === "Upload a photo" && seen.every((s) => s.opens && s.inView && s.outline === "solid 3px"), JSON.stringify(seen));
+    const st = sent ? await waitState(req, "r", x.r, ["done", "rejected"]) : { state: "no photo sent" };
+    check("T17 keyboard: a photo chosen that way is fitted", st.state === "done", st.state);
+    await p.close();
+  } catch (e) {
+    check("T17", false, String(e).slice(0, 300));
+  }
+
+  // ---------- T18 sample mode says so: home, /demo, and one full gift on both pages ----------
+  try {
+    const said = [];
+    const SAYS_CLOTHSY = /try-on by clothsy|AI-generated|made by clothsy ai(?! did)/i;
+    const p = await phone2Ctx.newPage();
+    const look = async (where) => {
+      const t = (await p.locator("body").innerText()) + " " + (await p.locator('meta[name="description"]').getAttribute("content"));
+      const bad = t.replace(/not by Clothsy AI|Clothsy AI did not make them/g, "").match(SAYS_CLOTHSY);
+      said.push({ where, ok: !bad, s: bad ? bad[0] : "" });
+    };
+    for (const url of ["/", "/demo"]) {
+      await p.goto(URL + url);
+      const n = p.locator('[data-testid="sample-notice"]');
+      const box = (await n.count()) ? await n.boundingBox() : null;
+      const text = box ? await n.innerText() : "";
+      said.push({ where: `${url} notice`, ok: !!box && box.y + box.height < 844 && /samples made by our stand-in/.test(text), s: box ? `ends at ${Math.round(box.y + box.height)} px` : "missing" });
+      await look(url);
+    }
+    const x = await newGift(req, "Arjun", SHORT);
+    await p.goto(`${URL}/r/${x.r}`);
+    await p.waitForSelector('[data-testid="consent"]');
+    await look("gift, before the yes");
+    await p.click('[data-testid="consent"]');
+    await p.waitForSelector('[data-testid="upload"]', { state: "attached" });
+    await look("gift, photo step");
+    await uploadPhoto(p, person);
+    await p.waitForSelector('[data-testid="progress"]');
+    await look("gift, waiting");
+    for (const [who, url] of [["recipient", `/r/${x.r}`], ["giver", `/g/${x.g}`]]) {
+      await waitState(req, "r", x.r, ["done", "rejected"]);
+      await p.goto(URL + url);
+      await p.waitForFunction(() => document.querySelectorAll('[data-testid="result-img"]').length === 3);
+      await look(`${who}, pictures`);
+      const pics = await p.locator('[data-testid="result"]').evaluateAll((els) => els.map((e) => ({ cap: e.querySelector('[data-testid="caption"]').textContent, alt: e.querySelector("img").alt })));
+      said.push({ where: `${who} labels`, ok: pics.length === 3 && pics.every((c) => /^Sample picture, not a real try-on/.test(c.cap) && /^Sample picture/.test(c.alt)), s: `${pics.length} pictures` });
+    }
+    await p.close();
+    check("T18 sample mode: home, /demo and a full gift never credit Clothsy AI, the notice is on the first phone screen, all pictures say sample", said.every((s) => s.ok), said.map((s) => `${s.where}: ${s.ok ? "ok" : "BAD"} ${s.s}`).join(" | "));
+  } catch (e) {
+    check("T18", false, String(e).slice(0, 300));
+  }
+
   try {
     const p = await phoneCtx.newPage();
     let body = null;
