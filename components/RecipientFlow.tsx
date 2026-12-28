@@ -70,7 +70,7 @@ export function RecipientFlow({ token }: { token: string }) {
       <div className="stack" ref={root} data-testid="recipient" data-state={gift.state}>
         <div className="card stack" data-testid="unavailable">
           <h2 data-step tabIndex={-1}>{gift.unavailable}</h2>
-          <p className="muted">So this gift from {gift.giverName} can&apos;t be tried on or picked any more.</p>
+          <p className="muted">So this gift from {gift.giverName} can&apos;t be {copy.gone} any more.</p>
           {gift.attempt > 0 && copy.eraseNote && <p className="note">{copy.eraseNote}</p>}
           {gift.attempt > 0 ? (
             <button className="btn block" disabled={busy} onClick={() => post("erase")} data-testid="erase">{copy.eraseUnavailable}</button>
@@ -99,7 +99,7 @@ export function RecipientFlow({ token }: { token: string }) {
             ))}
           </div>
           <div className="card stack">
-            <p>See {n > 1 ? "them" : "it"} on you before {gift.giverName} buys. {copy.how(n)} You pick a favourite, and {gift.giverName} sees the results and your pick.</p>
+            <p>{copy.invite(n, gift.giverName)} {copy.how(n)} You pick a favourite, and {gift.giverName} sees the results and your pick.</p>
             <ul className="retention" data-testid="retention">{retention.map((l) => <li key={l}>{l}</li>)}</ul>
             <button className="btn block" disabled={busy} onClick={() => post("consent", JSON.stringify({ consent: true, adult: true }))} data-testid="consent">
               {copy.agree(n)}
@@ -155,7 +155,7 @@ export function RecipientFlow({ token }: { token: string }) {
               </div>
             ))}
           </div>
-          {missed.map((f) => <p key={f.idx} className="note" data-testid="missed">The {f.garment.title.toLowerCase()} could not be tried on: {f.rejectReason}{copy.noCredit}</p>)}
+          {missed.map((f) => <p key={f.idx} className="note" data-testid="missed">{copy.missed(f.garment.title.toLowerCase())}: {f.rejectReason}{copy.noCredit}</p>)}
           <button className="btn quiet" disabled={busy} onClick={() => post("pick", JSON.stringify({ pick: "none" }))} data-testid="pick-none">None of these</button>
           <p className="note">{copy.kept}</p>
           <button className="btn quiet" disabled={busy} onClick={() => post("erase")} data-testid="erase">{copy.eraseResults}</button>

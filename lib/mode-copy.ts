@@ -6,6 +6,22 @@
 export type Mode = "mock" | "live";
 type Copy = {
   site: string; // page description
+  headline: [string, string]; // home page, two lines
+  pitch: string; // under the headline
+  counter: string; // after "2 of 3 picked."
+  perPiece: string; // under the "Make the gift link" button
+  /** Consent page, first sentence. */
+  invite: (n: number, giver: string) => string;
+  /** Giver's page before the recipient has answered, and while a rejected photo is retaken. */
+  choice: (n: number) => string;
+  retake: string;
+  /** One piece without a finished picture; the reason follows on the recipient's page. */
+  missed: (garment: string) => string;
+  gone: string; // a piece has left the catalogue: "can't be ... any more"
+  /** Short answers from the server, shown as they are. */
+  busy: string;
+  notReady: string;
+  badPick: string;
   notice?: string; // first thing on the home page and /demo, before any picture
   footer: string;
   log: string;
@@ -49,6 +65,18 @@ const ASK = "To ask for earlier deletion, write to info@thatched.ai."; // the co
 export const COPY: Record<Mode, Copy> = {
   live: {
     site: "Gift clothes they have already tried on. AI try-on by Clothsy AI.",
+    headline: ["Gift clothes they have", "already tried on."],
+    pitch: "Shortlist up to three pieces and send a link. They tap once, take one selfie on their own phone, see every piece on themselves and pick a favourite. You see the results and their pick before you pay.",
+    counter: "They try all of them with one selfie and choose a favourite.",
+    perPiece: "Each piece is one try-on.",
+    invite: (n, giver) => `See ${n > 1 ? "them" : "it"} on you before ${giver} buys.`,
+    choice: (n) => `They choose whether to try ${n > 1 ? "them" : "it"} on; nothing happens without their yes.`,
+    retake: "The last photo did not give a try-on, so we asked for a new one.",
+    missed: (garment) => `The ${garment} could not be tried on`,
+    gone: "tried on or picked",
+    busy: "This gift is already being tried on.",
+    notReady: "The try-ons are not ready yet.",
+    badPick: "Pick one of the finished try-ons.",
     footer: "Try-on by Clothsy AI. Every result is AI-generated: fit, colour and drape may differ from the real garment.",
     log: "Every call Giftfit makes to the Clothsy AI API, retries included. Same Idempotency-Key on a retry means one try-on and at most one credit.",
     how: (n) => `You take one selfie; an AI makes a try-on preview${n > 1 ? " of each piece" : ""}.`,
@@ -86,8 +114,21 @@ export const COPY: Record<Mode, Copy> = {
     alt: (name, garment) => `AI-generated try-on preview of ${name} wearing the ${garment}. Fit, colour and drape may differ from the real garment.`,
   },
   mock: {
-    site: "Gift clothes they have already tried on. Sample mode: pictures are made by a stand-in.",
+    site: "Gift clothes they have already picked. Sample mode: pictures are made by a stand-in.",
     notice: "Sample mode: the try-on pictures are samples made by our stand-in. They are not real try-ons, and Clothsy AI did not make them.",
+    // Nobody is dressed in anything here: say "sample picture", never "tried on" or "on you".
+    headline: ["Gift clothes they have", "already picked."],
+    pitch: "Shortlist up to three pieces and send a link. They tap once, take one selfie on their own phone, get a sample picture for every piece and pick a favourite. You see the pictures and their pick before you pay.",
+    counter: "They get a sample picture for each one from one selfie, and choose a favourite.",
+    perPiece: "Each piece gets one sample picture.",
+    invite: (n, giver) => `Tell ${giver} ${n > 1 ? "which one you like" : "if you like it"} before ${giver} buys.`,
+    choice: () => "They choose whether to take part; nothing happens without their yes.",
+    retake: "The last photo did not give a sample picture, so we asked for a new one.",
+    missed: (garment) => `There is no sample picture for the ${garment}`,
+    gone: "shown or picked",
+    busy: "The sample pictures for this gift are already being made.",
+    notReady: "The sample pictures are not ready yet.",
+    badPick: "Pick one of the finished sample pictures.",
     footer: "Sample mode: try-on pictures are made by our stand-in, not by Clothsy AI. They show a garment picture on or beside the photo, not how it would fit.",
     log: "Sample mode: these calls go to our stand-in for the Clothsy AI API, not to Clothsy AI, and no real credit is used. Retries are included. Same Idempotency-Key on a retry means one try-on.",
     how: (n) => `This is sample mode: you take one selfie, and we put a picture of ${n > 1 ? "each piece" : "the piece"} on or beside it. It is not a real AI try-on.`,
@@ -98,7 +139,7 @@ export const COPY: Record<Mode, Copy> = {
       "The finished pictures are kept for 24 hours, then deleted. You can delete them sooner.",
       "Giftfit never uses your photo for training.",
     ],
-    agree: (n) => `I am 18 or over and agree to try ${n > 1 ? "them" : "it"} on`,
+    agree: (n) => `I am 18 or over and agree that my photo is used to make the sample picture${n > 1 ? "s" : ""}`,
     closed: "The photo you sent has been deleted.",
     expired: "Any photo you sent and any finished pictures have been deleted.",
     kept: "The pictures are deleted after 24 hours.",

@@ -2,9 +2,10 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { GARMENTS } from "@/lib/garments";
+import { COPY, type Mode } from "@/lib/mode-copy";
 import { fetchRetry, WAKING } from "./net";
 
-export function GiverForm() {
+export function GiverForm({ mode }: { mode: Mode }) {
   const router = useRouter();
   const [picked, setPicked] = useState<string[]>([]);
   const toggle = (id: string) =>
@@ -36,7 +37,7 @@ export function GiverForm() {
   return (
     <form onSubmit={submit} className="stack" data-testid="giver-form">
       <h2>1. Shortlist up to 3 pieces</h2>
-      <p className="counter" aria-live="polite" data-testid="counter">{picked.length} of 3 picked. They try all of them with one selfie and choose a favourite.</p>
+      <p className="counter" aria-live="polite" data-testid="counter">{picked.length} of 3 picked. {COPY[mode].counter}</p>
       <div className="grid" role="group" aria-label="Garments">
         {GARMENTS.map((g) => (
           <button type="button" key={g.id} className="garment" aria-pressed={picked.includes(g.id)} disabled={!picked.includes(g.id) && picked.length >= 3} onClick={() => toggle(g.id)} data-garment={g.id}>
@@ -59,7 +60,7 @@ export function GiverForm() {
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       <button className="btn block" disabled={busy} data-testid="make-link">{busy ? "Making the link..." : "Make the gift link"}</button>
-      <p className="note">You see only the finished pictures of them and their pick, and only if they say yes. The selfie itself is never shown to you. Each piece is one try-on.</p>
+      <p className="note">You see only the finished pictures of them and their pick, and only if they say yes. The selfie itself is never shown to you. {COPY[mode].perPiece}</p>
     </form>
   );
 }

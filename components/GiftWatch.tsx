@@ -23,7 +23,7 @@ export function GiftWatch({ token }: { token: string }) {
       <div className="stack" data-testid="giver-watch" data-state={gift.state}>
         <div className="card stack" data-testid="unavailable">
           <h2>{gift.unavailable}</h2>
-          <p className="muted">So your gift for {name} can&apos;t be tried on or picked any more. You could pick something else.</p>
+          <p className="muted">So your gift for {name} can&apos;t be {copy.gone} any more. You could pick something else.</p>
           <div className="row"><a className="btn secondary" href="/">Pick something else</a></div>
         </div>
       </div>
@@ -39,12 +39,12 @@ export function GiftWatch({ token }: { token: string }) {
             <button className="btn" onClick={async () => { await navigator.clipboard?.writeText(link).catch(() => {}); setCopied(true); }}>{copied ? "Copied" : "Copy link"}</button>
             <a className="btn secondary" href={gift.recipientPath} target="_blank" rel="noopener">Open as {name} (demo)</a>
           </div>
-          <p className="note">Waiting for {name} to open it. They choose whether to try {n > 1 ? "them" : "it"} on; nothing happens without their yes.</p>
+          <p className="note">Waiting for {name} to open it. {copy.choice(n)}</p>
         </div>
       )}
       {gift.state === "consented" && <div className="card"><h2>{name} said yes</h2><p className="muted">Waiting for {name}&apos;s selfie...</p></div>}
       {gift.state === "fitting" && <ProgressStrip gift={gift} skew={skew.current} who={name} />}
-      {gift.state === "rejected" && <div className="card"><h2>{name} is retaking the photo</h2><p className="muted">The last photo did not give a try-on, so we asked for a new one.</p></div>}
+      {gift.state === "rejected" && <div className="card"><h2>{name} is retaking the photo</h2><p className="muted">{copy.retake}</p></div>}
       {gift.state === "done" && (
         <div className="stack">
           <h2>{picked ? `${name} picked the ${picked.garment.title.toLowerCase()}` : gift.pick === "none" ? `${name} passed on these` : copy.doneFor(name, done.length)}</h2>
@@ -59,7 +59,7 @@ export function GiftWatch({ token }: { token: string }) {
               </div>
             ))}
           </div>
-          {missed.map((f) => <p key={f.idx} className="note">The {f.garment.title.toLowerCase()} could not be tried on.{copy.noCredit}</p>)}
+          {missed.map((f) => <p key={f.idx} className="note">{copy.missed(f.garment.title.toLowerCase())}.{copy.noCredit}</p>)}
           {picked && <div className="row"><button className="btn" data-testid="wrap">Wrap it ({picked.garment.price})</button></div>}
           <p className="note">{copy.giverKept}</p>
         </div>

@@ -291,13 +291,13 @@ export async function pick(t: string, choice: unknown) {
   const g = await advance(g0);
   if (g.state === "expired") throw new GiftError("EXPIRED", "This fitting has expired.", 410);
   mustBeAvailable(g);
-  if (g.state !== "done") throw new GiftError("NOT_READY", "The try-ons are not ready yet.", 409);
+  if (g.state !== "done") throw new GiftError("NOT_READY", COPY[mode()].notReady, 409);
   let value: string;
   if (choice === "none") value = "none";
   else {
     const fs = await fittingsOf(g);
     const f = fs.find((x) => x.idx === Number(choice) && x.state === "done");
-    if (!f) throw new GiftError("BAD_PICK", "Pick one of the finished try-ons.", 400);
+    if (!f) throw new GiftError("BAD_PICK", COPY[mode()].badPick, 400);
     value = String(f.idx);
   }
   return (await cas(g, "done", { pick: value })) ?? byId(g.id);
@@ -313,7 +313,7 @@ export async function startFit(t: string, photo: Uint8Array, contentType: string
   if (!cur.consent_at || cur.consent_adult !== 1)
     throw new GiftError("CONSENT_REQUIRED", "Consent and the 18+ statement come first. No photo was sent.", 403);
   if (cur.state !== "consented" && cur.state !== "rejected")
-    throw new GiftError("ALREADY_FITTING", "This gift is already being tried on.", 409);
+    throw new GiftError("ALREADY_FITTING", COPY[mode()].busy, 409);
   if (!/^image\/(jpeg|png)$/.test(contentType)) throw new GiftError("UNSUPPORTED_IMAGE", "Use a JPEG or PNG photo.", 400);
   if (photo.byteLength > 4 * 1024 * 1024) throw new GiftError("IMAGE_TOO_LARGE", "Photo is over 4 MB.", 413);
 
@@ -327,7 +327,7 @@ export async function startFit(t: string, photo: Uint8Array, contentType: string
     reject_reason: null,
     pick: null,
   });
-  if (!gift) throw new GiftError("ALREADY_FITTING", "This gift is already being tried on.", 409);
+  if (!gift) throw new GiftError("ALREADY_FITTING", COPY[mode()].busy, 409);
 
   // One fitting per shortlisted garment, each with its own Idempotency-Key.
   const garments = shortlistOf(gift);
