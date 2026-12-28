@@ -58,7 +58,7 @@ Full output: test-results/e2e.out (gitignored, with screenshots t1-giver.png, t1
 - Clothsy API: lib/mock-clothsy.ts, an in-process fetch with the published HTTP shape. It covers /images, /tryons (key format, idempotent replay, consent check, credits, fault queue), GET /tryons/:id (pending, then success after MOCK_LATENCY_MS, charged once) and /account. The result picture is a garment-over-person composite (since 2026-12-22: `lib/sticker.ts`, captioned "Sample picture, not a real try-on").
 - The real SDK (clothsy-ai 0.1.1) runs in both modes, so retries, timeouts and headers are the vendor's code. Switching to live: `CLOTHSY_MODE=live` + `CLOTHSY_API_KEY` (server env only). Live mode has NOT been run yet (no key).
 - Fault injection and expiry for tests: /api/test, enabled only when GIFTFIT_TEST_HOOKS=1 and not live.
-- Wrap it (checkout) is a button with no store behind it.
+- Wrap it (checkout) has no store behind it: a press shows "Wrapped" and says nothing was bought.
 
 ## Design decisions
 - State machine: created, consented, fitting, done, rejected, expired, plus a 7th state, `declined`, for the one-tap no (outside the brief's list, on purpose). Every move is `UPDATE ... WHERE id=? AND version=? AND state=?`.
