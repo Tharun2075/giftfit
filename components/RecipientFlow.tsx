@@ -123,11 +123,11 @@ export function RecipientFlow({ token }: { token: string }) {
             <div className="row">
               <label className="btn" style={{ marginBottom: 0 }}>
                 Take a selfie
-                <input type="file" accept="image/jpeg,image/png" capture="user" onChange={onPhoto} hidden disabled={busy} />
+                <input type="file" accept="image/jpeg,image/png" capture="user" onChange={onPhoto} className="file" disabled={busy} data-testid="selfie" />
               </label>
               <label className="btn secondary" style={{ marginBottom: 0 }}>
                 Upload a photo
-                <input type="file" accept="image/jpeg,image/png" onChange={onPhoto} hidden disabled={busy} data-testid="upload" />
+                <input type="file" accept="image/jpeg,image/png" onChange={onPhoto} className="file" disabled={busy} data-testid="upload" />
               </label>
             </div>
             {busy && <p className="note" aria-live="polite">Sending your photo securely...</p>}
