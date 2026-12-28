@@ -1,7 +1,7 @@
 // Giftfit end-to-end tests T1, T2a-d, T3 against a running server (mock adapter).
 // Run: URL=http://host:port ADMIN=<LOG_ADMIN_TOKEN> node tests/e2e.cjs   (CDP_URL=http://... to attach to a running Chrome)
 // Needs the server started with GIFTFIT_TEST_HOOKS=1, CLOTHSY_MODE=mock and LOG_ADMIN_TOKEN=<same as ADMIN>.
-// Covers T1 (3-garment shortlist, two phones), T2a-g, T3, T9-T16. T8 is a build grep (see README).
+// Covers T1 (3-garment shortlist, two phones), T2a-g, T3, T9-T18. T8 is a build grep (see README).
 // T11-T12 read the database files, so run this on the same machine as the server. T12 and T16 start their own live-mode servers; T16 also starts a fake Clothsy, so no real one is called.
 const { chromium } = require("playwright");
 const fs = require("fs");
@@ -142,8 +142,8 @@ async function scopedLog(req, tok) {
     const a = await phone.screenshot();
     const b = await giverPhone.screenshot();
     const W = 390 * 2, H = 844 * 2; // device scale may be 2 or 3; normalise both to 780x1688
-    const left = await sharp(a).resize(W, H, { fit: "cover", position: "top" }).toBuffer();
-    const right = await sharp(b).resize(W, H, { fit: "cover", position: "top" }).toBuffer();
+    const left = await sharp(a).resize(W, H, { fit: "cover", position: "top" }).extract({ left: 0, top: 0, width: W, height: 812 * 2 }).toBuffer(); // both stop just above the next button, so it is not cut in half
+    const right = await sharp(b).resize(W, H, { fit: "cover", position: "top" }).extract({ left: 0, top: 0, width: W, height: 812 * 2 }).toBuffer();
     await sharp({ create: { width: W * 2 + 120, height: H + 80, channels: 3, background: "#FAF6F1" } })
       .composite([{ input: left, left: 40, top: 40 }, { input: right, left: W + 80, top: 40 }])
       .png().toFile(`${OUT}/docs-result-both-phones.png`);
