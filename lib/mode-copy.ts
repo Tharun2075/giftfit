@@ -22,6 +22,11 @@ type Copy = {
   busy: string;
   notReady: string;
   badPick: string;
+  // Why one piece has no picture: the garment was refused, the call did not start or finish, and what the giver is told.
+  garmentNo: string;
+  noStart: string;
+  noFinish: string;
+  pieceNo: string;
   notice?: string; // first thing on the home page and /demo, before any picture
   footer: string;
   log: string;
@@ -77,6 +82,10 @@ export const COPY: Record<Mode, Copy> = {
     busy: "This gift is already being tried on.",
     notReady: "The try-ons are not ready yet.",
     badPick: "Pick one of the finished try-ons.",
+    garmentNo: "This garment can't be tried on virtually.",
+    noStart: "This try-on could not start.",
+    noFinish: "That try-on did not finish. Try another photo.",
+    pieceNo: "This piece could not be tried on.",
     footer: "Try-on by Clothsy AI. Every result is AI-generated: fit, colour and drape may differ from the real garment.",
     log: "Every call Giftfit makes to the Clothsy AI API, retries included. Same Idempotency-Key on a retry means one try-on and at most one credit.",
     how: (n) => `You take one selfie; an AI makes a try-on preview${n > 1 ? " of each piece" : ""}.`,
@@ -129,6 +138,10 @@ export const COPY: Record<Mode, Copy> = {
     busy: "The sample pictures for this gift are already being made.",
     notReady: "The sample pictures are not ready yet.",
     badPick: "Pick one of the finished sample pictures.",
+    garmentNo: "No picture can be made from this garment photo.",
+    noStart: "The sample picture could not be started.",
+    noFinish: "That sample picture did not finish. Try another photo.",
+    pieceNo: "There is no sample picture for this piece.",
     footer: "Sample mode: try-on pictures are made by our stand-in, not by Clothsy AI. They show a garment picture on or beside the photo, not how it would fit.",
     log: "Sample mode: these calls go to our stand-in for the Clothsy AI API, not to Clothsy AI, and no real credit is used. Retries are included. Same Idempotency-Key on a retry means one try-on.",
     how: (n) => `This is sample mode: you take one selfie, and we put a picture of ${n > 1 ? "each piece" : "the piece"} on or beside it. It is not a real AI try-on.`,

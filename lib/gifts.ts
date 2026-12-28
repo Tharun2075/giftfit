@@ -394,8 +394,8 @@ async function onStartError(fid: string, e: unknown, canResume: boolean) {
   const reason = RETAKE.has(code)
     ? message
     : code === "GARMENT_REJECTED"
-      ? "This garment can't be tried on virtually."
-      : "This try-on could not start.";
+      ? COPY[mode()].garmentNo
+      : COPY[mode()].noStart;
   await fcas(f, "rejected", {
     reject_code: code,
     reject_reason: reason,
@@ -466,7 +466,7 @@ async function advanceFitting(g: Gift, f: Fitting, now: number) {
     if (t.status === "failed") {
       await fcas(f, "rejected", {
         reject_code: "TRYON_FAILED",
-        reject_reason: t.message || "That try-on did not finish. Try another photo.",
+        reject_reason: t.message || COPY[mode()].noFinish,
       });
       return;
     }
@@ -555,7 +555,7 @@ export async function view(g: Gift, kind: "g" | "r") {
         g.state === "done" && f.state === "done"
           ? { src: `/api/gifts/${kind}/${tok}/result?f=${f.idx}&v=${f.version}`, alt: f.result_alt ?? "" }
           : null,
-      rejectReason: f.state === "rejected" ? (kind === "r" ? f.reject_reason : "This piece could not be tried on.") : null,
+      rejectReason: f.state === "rejected" ? (kind === "r" ? f.reject_reason : COPY[mode()].pieceNo) : null,
     })),
     ...(kind === "g" ? { recipientPath: `/r/${g.recipient_token}` } : {}),
   };

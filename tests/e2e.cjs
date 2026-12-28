@@ -292,7 +292,7 @@ async function scopedLog(req, tok) {
     const info = await hook(req, { op: "gift", kind: "r", token: gft.r });
     const cr = creates(info);
     check("T2e one garment rejected, two done -> gift done with 2 results, 2 charges", g.state === "done" && g.fittings.filter((f) => f.state === "done").length === 2 && g.fittings.filter((f) => f.state === "rejected").length === 1 && cr.length === 3 && cr.filter((c) => c.code === "GARMENT_REJECTED").length === 1 && info.charged === 2, `fittings=${g.fittings.map((f) => f.state).join(",")} charged=${info.charged}`);
-    check("T2e recipient told which piece failed; giver gets generic note only", /There is no sample picture for the .+: /.test(missed) && !JSON.stringify(g).includes("virtually"), missed.slice(0, 100));
+    check("T2e recipient told which piece failed; giver gets generic note only", /There is no sample picture for the .+: No picture can be made from this garment photo/.test(missed) && !/virtually|garment photo/.test(JSON.stringify(g)), missed.slice(0, 100));
   } catch (e) {
     check("T2e", false, String(e).slice(0, 300));
   }
@@ -909,7 +909,7 @@ async function scopedLog(req, tok) {
     const DRESSED = /tried on|on themselves|\bon you\b|\bon them\b|one try-on|try (it|them|all)\b|give a try-on|(finished|the) try-ons are not|finished try-ons|AI try-on/i;
     const seen = [], p = await phone2Ctx.newPage(), g = await phone2Ctx.newPage();
     const read = async (pg, where) => {
-      const t = ((await pg.locator("body").innerText()) + " " + (await pg.locator('meta[name="description"]').getAttribute("content"))).replace(/\s+/g, " ");
+      const t = ((await pg.locator("body").innerText()) + " " + (await pg.locator('meta[name="description"]').getAttribute("content"))).replace(/\s+/g, " ").replace(/It is not a real AI try-on\./g, ""); // the honest "no" is wanted
       const bad = t.match(DRESSED);
       seen.push({ where, s: bad ? t.slice(Math.max(0, bad.index - 40), bad.index + 40) : t.length > 200 ? "" : "page is empty" });
     };
@@ -925,8 +925,8 @@ async function scopedLog(req, tok) {
     await p.goto(`${URL}/r/${x.r}`); await p.waitForSelector('[data-testid="consent"]'); await read(p, "yes page, 3 pieces");
     await g.goto(`${URL}/g/${x.g}`); await g.waitForSelector('[data-testid="recipient-link"]'); await read(g, "giver, link");
     await p.click('[data-testid="consent"]'); await p.waitForSelector('[data-testid="upload"]', { state: "attached" }); await read(p, "photo step");
-    await hook(req, { op: "faults", faults: ["PERSON_PHOTO_REJECTED"] });
-    await send(); await waitState(req, "r", x.r, ["rejected"]);
+    await hook(req, { op: "faults", faults: Array(3).fill("PERSON_PHOTO_REJECTED") }); // one per piece
+    await send(); await waitState(req, "r", x.r, ["rejected"], 30000);
     await p.waitForSelector('[data-testid="retake"]'); await read(p, "retake");
     await g.waitForSelector('[data-state="rejected"]'); await read(g, "giver, retake");
     await hook(req, { op: "faults", faults: ["GARMENT_REJECTED"] }); // one of the three pieces gets no picture
