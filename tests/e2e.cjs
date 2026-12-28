@@ -835,6 +835,7 @@ async function scopedLog(req, tok) {
     await p.goto(`${URL}/r/${x.r}`);
     await p.click('[data-testid="consent"]');
     await p.waitForSelector('[data-testid="upload"]', { state: "attached" });
+    p.on("filechooser", () => {}); // keeps the browser reporting pickers for the whole block
     const seen = [];
     let sent = false;
     for (let i = 0; i < 25 && !sent; i++) {
@@ -846,7 +847,8 @@ async function scopedLog(req, tok) {
         return { label: box.innerText.trim(), outline: `${s.outlineStyle} ${s.outlineWidth}`, inView: r.top >= 0 && r.bottom <= innerHeight };
       });
       if (!at) continue;
-      const picker = p.waitForEvent("filechooser", { timeout: 3000 }).catch(() => null);
+      const picker = p.waitForEvent("filechooser", { timeout: 5000 }).catch(() => null);
+      await p.evaluate(() => 0); // one round trip, so the browser is already watching for the picker
       await p.keyboard.press("Enter");
       const chooser = await picker;
       seen.push({ ...at, opens: !!chooser });
