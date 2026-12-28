@@ -1,10 +1,10 @@
 import { consent, view } from "@/lib/gifts";
-import { fail } from "@/lib/http";
+import { fail, jsonBody } from "@/lib/http";
 
 export async function POST(req: Request, ctx: { params: Promise<{ token: string }> }) {
   try {
     const { token } = await ctx.params;
-    const b = await req.json().catch(() => ({}));
+    const b = await jsonBody(req);
     const { gift, already } = await consent(token, b, req.headers.get("user-agent") ?? "");
     return Response.json({ ...(await view(gift, "r")), already });
   } catch (e) {
