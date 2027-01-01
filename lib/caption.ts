@@ -35,7 +35,7 @@ const XMP = `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
 
 /** Which mode made this finished picture, read from the label inside it; `gift` is the answer for one without a label. */
 export const pictureMode = (pic: Buffer, gift: Mode): Mode =>
-  pic.includes(`digitalsourcetype/${AI_SOURCE}`) ? "live" : pic.includes(`digitalsourcetype/${LABEL.source}`) ? "mock" : gift;
+  gift === "recorded" ? gift : pic.includes(`digitalsourcetype/${AI_SOURCE}`) ? "live" : pic.includes(`digitalsourcetype/${LABEL.source}`) ? "mock" : gift;
 
 export async function burnCaption(input: Buffer): Promise<Buffer> {
   const base = sharp(input).rotate().resize({ width: 768, withoutEnlargement: false });

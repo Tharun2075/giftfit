@@ -19,7 +19,7 @@
 //   uploadMs      time an upload takes
 //   rejectPhoto   true: every POST /tryons answers 422 PERSON_PHOTO_REJECTED
 // Read: fake.result (the picture bytes), fake.files (the same picture per format), fake.posts (every POST /tryons: at, key, body, status),
-//   fake.starts (accepted ones, a repeated key once), fake.uploads, fake.state (settings, with credits left).
+//   fake.starts (accepted ones, a repeated key once), fake.uploads, fake.calls (every request of any kind), fake.state (settings, with credits left).
 // By hand: node tests/fake-clothsy.cjs 4010 '{"delayMs":9000}'; then POST /_set and GET /_state.
 const http = require("node:http");
 const sharp = require("sharp");
@@ -38,7 +38,7 @@ async function startFake(settings = {}, port = 0) {
   const picture = sharp(result).keepMetadata();
   const files = { jpeg: result, png: await picture.clone().png().toBuffer(), webp: await picture.clone().webp().toBuffer(), html: Buffer.from("<!doctype html><p>Not a picture</p>") };
   const posts = [], starts = [], jobs = new Map();
-  let uploads = 0;
+  let uploads = 0, calls = 0;
   const fails = (job) => !!state.fail && job.title.toLowerCase().includes(state.fail.toLowerCase());
   const end = (job) => { if (!job.ended) { job.ended = true; if (!fails(job)) state.credits--; } };
   const server = http.createServer(async (req, res) => {
@@ -49,6 +49,7 @@ async function startFake(settings = {}, port = 0) {
     const p = new URL(req.url, "http://x").pathname.replace(/^\/api\/v1/, "");
     if (p === "/_set") { Object.assign(state, JSON.parse(body.toString() || "{}")); return json(200, state); }
     if (p === "/_state") return json(200, { ...state, uploads, starts: starts.length, posts: posts.map(({ at, key, status }) => ({ at, key, status })) });
+    calls++;
     if (p.startsWith("/results/")) { const b = files[state.format]; res.writeHead(200, { "content-type": "image/jpeg", "content-length": b.length }); return res.end(b); } // the header always says JPEG: the app must look at the bytes
     if (state.refuseKey) return json(401, { error: "This API key is not valid.", code: "INVALID_API_KEY" });
     if (p === "/account") for (const j of jobs.values()) if (Date.now() >= j.readyAt) end(j); // charged when it ends, whether or not anybody asks for the picture
@@ -85,6 +86,7 @@ async function startFake(settings = {}, port = 0) {
   return {
     base: `http://127.0.0.1:${server.address().port}/api/v1`, result, files, posts, starts, state,
     get uploads() { return uploads; },
+    get calls() { return calls; },
     set: (o) => Object.assign(state, o),
     close: () => new Promise((r) => { server.closeAllConnections(); server.close(r); }),
   };

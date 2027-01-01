@@ -1,4 +1,5 @@
-// Giftfit live-mode tests T21 to T29 and R1 to R9, plus D1 to D3 (/demo played tap by tap on both phones).
+// Giftfit live-mode tests T21 to T29 and R1 to R9, plus D1 to D3 (/demo with the visitor's own photo, tap by tap on
+// both phones) and Q1 to Q6 (/demo's recorded gift).
 // Every live server here talks to tests/fake-clothsy.cjs on 127.0.0.1. The real Clothsy AI is never called and no key is needed.
 // Run after `npm run build`:  node tests/live.cjs [T21 R4 ...]
 //   CDP_URL=http://127.0.0.1:<port>  attach to a running Chrome instead of starting one
@@ -92,7 +93,7 @@ async function startApp(fake, env = {}, { at = noon(Date.now()), db = path.join(
     finish: async (ids, visitor) => { const g = await app.play(ids, visitor); return { ...g, end: await app.until(g.r, ["done", "rejected"]) }; },
     /** Everything in the database file, as text. */
     raw: () => ["", "-wal", "-journal"].map((s) => (fs.existsSync(db + s) ? fs.readFileSync(db + s).toString("latin1") : "")).join(""),
-    sql: async (q) => { const c = createClient({ url: `file:${db}`, timeout: 5000 }); try { return (await c.execute(q)).rows; } finally { c.close(); } },
+    sql: async (q) => { const c = createClient({ url: `file:${db}` }); try { await c.execute("PRAGMA busy_timeout=5000"); return (await c.execute(q)).rows; } finally { c.close(); } },
   };
   // Live starts nothing in the first two minutes of a new database (R10). The other tests begin after them.
   if (fresh && !young) await app.sql("UPDATE live_state SET at=at-120000 WHERE k='born'");
@@ -608,8 +609,8 @@ const T = {
   },
 };
 
-// The owner's own test: open /demo and play both phones.
-async function demo(id, { set, env, prepare, live, notice }) {
+// /demo, "Use my own photo instead": play both phones.
+async function demo(id, { set, env, prepare, live, notice, samples }) {
   const fake = await startFake(set), app = await startApp(fake, env);
   await prepare?.(app);
   const before = fake.posts.length;
@@ -617,7 +618,7 @@ async function demo(id, { set, env, prepare, live, notice }) {
   const page = await phone(app, "/demo", 1280);
   if (notice) await shots(page, `${id.toLowerCase()}-demo-start`);
   await page.setViewportSize({ width: 1280, height: 844 });
-  await page.click(tid("demo-start"));
+  await page.click(tid("demo-own"));
   const arjun = page.frameLocator('iframe[title^="Arjun"]'), maya = page.frameLocator('iframe[title^="Maya"]');
   await arjun.locator(tid("consent")).click();
   await arjun.locator(tid("upload")).waitFor({ state: "attached" });
@@ -630,10 +631,12 @@ async function demo(id, { set, env, prepare, live, notice }) {
   const want = live ? LIVE_CAPTION : SAMPLE;
   check(`${id} /demo: three ${live ? "live" : "sample"} pictures on both phones, each with its caption`, caps.every((c) => c.length === 3 && c.every((t) => t.startsWith(want))) && fake.posts.length - before === (live ? 3 : 0), caps[0][0]);
   const notes = await Promise.all([arjun, maya].map((f) => f.locator(tid("mode-note")).allInnerTexts()));
-  check(`${id} /demo: ${notice ? "both phones say why" : "no sample notice"}`, notes.every((n) => (notice ? n.length === 1 && n[0] === notice : n.length === 0)), notes.flat()[0] ?? "");
+  check(`${id} /demo: ${notice ? "both phones say why" : samples ? "the top of the page says samples" : "no sample notice"}`, (!samples || /samples made by our stand-in/.test(await page.locator(tid("sample-notice")).innerText())) && notes.every((n) => (notice ? n.length === 1 && n[0] === notice : n.length === 0)), notes.flat()[0] ?? "");
   await arjun.locator(tid("pick-1")).click();
   await maya.locator(tid("picked-badge")).waitFor({ timeout: 15000 });
   check(`${id} /demo: Arjun's pick arrives on Maya's phone`, (await maya.locator(tid("pick-status")).innerText()) === "Arjun's pick");
+  const all = await allWords(page);
+  check(`${id} /demo with my own photo: no word about a recording`, !/recorded|replay/i.test(all), (all.match(/.{30}(recorded|replay).{20}/i) || [""])[0]);
   await shots(page, `${id.toLowerCase()}-demo-end`);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("tab", { name: "Maya's phone" }).click();
@@ -643,6 +646,243 @@ async function demo(id, { set, env, prepare, live, notice }) {
 T.D1 = () => demo("D1", { live: true });
 T.D2 = () => demo("D2", { set: { credits: 0 }, notice: USED_UP });
 T.D3 = async () => demo("D3", { env: { LIVE_DAILY_TRYONS: "3" }, notice: USED_UP, prepare: async (app) => { await app.finish(); } });
+
+// Q1 to Q6: the recorded gift of /demo (mode "recorded"). It replays the files in public/recorded and asks Clothsy AI nothing.
+const REC = path.join(APP, "public/recorded");
+const listing = () => JSON.parse(fs.readFileSync(path.join(REC, "recorded.json"), "utf8"));
+const REC_CAPTION = "Real Clothsy AI try-on, recorded 1 January 2027. Fit, colour and drape may differ.";
+const DEMO_ASK = { garmentIds: SHORT, recipientName: "Arjun", giverName: "Maya", mode: "recorded" };
+const WRONG_WORDS = /\blive\b|sample|stand-in/i; // no screen of a recorded gift may say these
+const allRecorded = (caps) => caps.length === 3 && caps.every((c) => c.startsWith(REC_CAPTION));
+const recorded = async (app, ask = DEMO_ASK) => { const g = await app.call("POST", "/api/gifts", ask); return g.status === 201 ? { ...g, g: g.giverPath.slice(3), r: g.recipientPath.slice(3) } : g; };
+const send = (app, tok) => app.call("POST", `/api/gifts/r/${tok}/fit`);
+/** A recorded gift played to its end over the API. */
+const replayed = async (app) => { const g = await recorded(app); await app.yes(g.r, "recorded"); await send(app, g.r); await app.pass(17 * SEC); return { ...g, end: await app.see(g.r) }; };
+const servedFiles = (app, v) => Promise.all((v.fittings ?? []).map(async (f) => (f.result ? sha(Buffer.from(await (await fetch(app.url + f.result.src)).arrayBuffer())) : "none")));
+const shippedFiles = () => listing().pieces.map((p) => sha(fs.readFileSync(path.join(REC, p.file))));
+/** All words on the screen: the page and, on /demo, both phones in it. */
+const allWords = async (page) => (await Promise.all(page.frames().map((f) => f.evaluate(() => { const b = document.body.cloneNode(true); b.querySelectorAll("script, style").forEach((x) => x.remove()); return b.textContent.replace(/\s+/g, " "); }).catch(() => "")))).join(" ");
+
+async function recordedDemo(id, app, width, { motion = "reduce" } = {}) {
+  const ctx = await browser.newContext({ viewport: { width, height: 844 }, reducedMotion: motion, extraHTTPHeaders: { "x-test-visitor": ADDRESS } });
+  const page = await ctx.newPage(), said = [];
+  const wide = width >= 900, name = `${id.toLowerCase()}-recorded`;
+  const tab = async (who) => { if (!wide) await page.getByRole("tab", { name: `${who}'s phone` }).click(); };
+  const snap = async (step, seen) => {
+    if (seen) await seen.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(motion === "reduce" ? 150 : 1200);
+    said.push(await allWords(page));
+    await page.screenshot({ path: `${OUT}/${name}-${step}-${width}.png` });
+  };
+  await page.goto(app.url + "/demo", { waitUntil: "load" });
+  const notice = await page.locator(tid("sample-notice")).innerText();
+  await page.screenshot({ path: `${OUT}/${name}-1-start-${width}.png`, fullPage: true });
+  check(`${id} ${width} px: the notice at the top says it replays, sends nothing and uses no credit`, /replays one gift with real Clothsy AI try-ons/.test(notice) && /Nothing is sent to Clothsy AI and no credit is used/.test(notice) && !WRONG_WORDS.test(notice), notice);
+  await page.click(tid("demo-start"));
+  const arjun = page.frameLocator('iframe[title^="Arjun"]'), maya = page.frameLocator('iframe[title^="Maya"]');
+  await arjun.locator(tid("consent")).waitFor();
+  await snap("2-consent", arjun.locator(tid("consent")));
+  await arjun.locator(tid("consent")).click();
+  await arjun.locator(tid("chosen-selfie")).waitFor();
+  await snap("3-selfie", arjun.locator(tid("send-selfie")));
+  const label = await arjun.locator(tid("chosen-selfie")).innerText(), inputs = await arjun.locator("input").count();
+  const selfie = await (await fetch(new URL(await arjun.locator(`${tid("chosen-selfie")} img`).getAttribute("src"), app.url))).arrayBuffer();
+  check(`${id} ${width} px: Arjun's selfie is shown, labelled "AI-generated person", with no way to add a photo`, label.trim() === "AI-generated person" && inputs === 0 && sha(Buffer.from(selfie)) === listing().person.sha256, `${label}, ${inputs} inputs`);
+  const t0 = Date.now();
+  await arjun.locator(tid("send-selfie")).click();
+  await arjun.locator(tid("measured")).nth(1).waitFor({ timeout: 15000 });
+  const two = Date.now() - t0, lines = await arjun.locator(tid("measured")).allInnerTexts();
+  await snap("4-wait", arjun.locator(tid("fitlist")));
+  check(`${id} ${width} px: shirt and overshirt are ready after their own 6.5 s, the henley is not yet`, two >= 6000 && two < 11000 && lines.length === 2 && lines.every((l) => l === "Recorded on 1 January 2027: 6.5 s"), `${two} ms, ${lines}`);
+  await arjun.locator(tid("result")).nth(2).waitFor({ timeout: 20000 });
+  const three = Date.now() - t0;
+  check(`${id} ${width} px: all three try-ons are on Arjun's phone within 20 s of sending, and not before 16 s`, three >= 15500 && three <= 20000, `${three} ms`);
+  await snap("5-results", arjun.locator(tid("result")).first());
+  await tab("Maya");
+  await maya.locator(tid("result")).nth(2).waitFor({ timeout: 15000 });
+  await snap("6-maya-results", maya.locator(tid("result")).first());
+  const caps = [await arjun.locator(tid("caption")).allTextContents(), await maya.locator(tid("caption")).allTextContents()];
+  check(`${id} ${width} px: the three recorded captions are on both phones`, caps.every(allRecorded), caps[0][0]);
+  const shas = [];
+  for (const f of [arjun, maya]) for (const src of await f.locator(tid("result-img")).evaluateAll((els) => els.map((e) => e.currentSrc || e.src))) shas.push(sha(Buffer.from(await (await fetch(src)).arrayBuffer())));
+  const want = shippedFiles();
+  check(`${id} ${width} px: all 6 pictures are byte for byte the shipped files`, JSON.stringify(shas) === JSON.stringify([...want, ...want]) && JSON.stringify(want) === JSON.stringify(listing().pieces.map((p) => p.sha256)), `${shas.length} pictures`);
+  await tab("Arjun");
+  await arjun.locator(tid("pick-1")).click();
+  await snap("7-picked", arjun.locator(tid("pick-1")));
+  await tab("Maya");
+  await maya.locator(tid("picked-badge")).waitFor({ timeout: 15000 });
+  await snap("8-maya-pick", maya.locator(tid("picked-badge")));
+  check(`${id} ${width} px: the pick arrives on Maya's phone`, (await maya.locator(tid("pick-status")).innerText()) === "Arjun's pick");
+  const bad = said.map((s) => s.match(/.{0,40}(\blive\b|sample|stand-in).{0,20}/i)?.[0]).filter(Boolean);
+  check(`${id} ${width} px: no screen says live, sample or stand-in`, said.length === 7 && !bad.length, bad[0] ?? `${said.length} screens read`);
+  const over = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth) || await arjun.locator("html").evaluate((h) => h.scrollWidth > h.clientWidth);
+  check(`${id} ${width} px: nothing is wider than the screen`, !over);
+  return { page, arjun, maya };
+}
+
+Object.assign(T, {
+  async Q1() {
+    const fake = await startFake(), app = await startApp(fake);
+    await recordedDemo("Q1", app, 390);
+    const { page } = await recordedDemo("Q1", app, 1280, { motion: "no-preference" });
+    const log = page.locator('a[href^="/log"]'), tok = new URL(await log.getAttribute("href"), app.url).searchParams.get("token");
+    const sheet = await phone(app, `/log?token=${tok}`);
+    await sheet.waitForSelector(tid("log"));
+    await shots(sheet, "q1-recorded-9-log");
+    const text = await words(sheet), rows = (await app.call("GET", `/api/log?token=${tok}`)).rows;
+    check("Q1 the log page says its rows are a replay, and no row looks like a request", /These rows are a replay, not requests/.test(text) && !WRONG_WORDS.test(text) && rows.length === 3 && rows.every((r) => r.mode === "recorded" && r.method === "REPLAY" && r.status === null && r.idempotency_key === null && /^recorded 2027-01-01T/.test(r.note)), JSON.stringify(rows.map((r) => [r.method, r.path, r.ms])));
+    const g = await replayed(app);
+    for (const [who, p] of [["arjun", g.recipientPath], ["maya", g.giverPath]]) { const one = await phone(app, p); await pictures(one); await shots(one, `q1-recorded-whole-${who}`); }
+    await app.stop(); await fake.close();
+  },
+
+  async Q2() {
+    for (const [name, env] of [["live mode on", {}], ["live mode on, no try-ons left for today", { LIVE_DAILY_TRYONS: "0" }], ["live mode off", { CLOTHSY_MODE: "mock" }]]) {
+      const fake = await startFake(), app = await startApp(fake, env);
+      const counts = async () => JSON.stringify([await app.sql("SELECT * FROM live_starts"), await app.sql("SELECT * FROM live_posts"), await app.sql("SELECT * FROM live_state"), await app.sql("SELECT count(*) n FROM mock_jobs")]);
+      const before = await counts(), calls = fake.calls;
+      const start = await phone(app, "/demo");
+      const g = await recorded(app);
+      const a = await phone(app, g.recipientPath), m = await phone(app, g.giverPath);
+      await a.click(tid("consent"));
+      await a.click(tid("send-selfie"));
+      await a.waitForSelector(tid("progress"));
+      await app.pass(17 * SEC);
+      const shown = [await pictures(a), await pictures(m)];
+      await a.click(tid("pick-0"));
+      await m.waitForSelector(tid("picked-badge"));
+      const l = await phone(app, `/log?token=${g.g}`);
+      await l.waitForSelector(tid("log"));
+      const foots = await Promise.all([start, a, m, l].map((p) => p.locator(tid("footer-mode")).innerText()));
+      await app.call("POST", `/api/gifts/r/${g.r}/erase`);
+      check(`Q2 ${name}: a whole recorded gift, its four pages and its delete make 0 calls to Clothsy`, g.mode === "recorded" && shown.every((s) => allRecorded(s.map((x) => x.caption))) && fake.calls === calls && calls === 0, `${fake.calls - calls} calls`);
+      check(`Q2 ${name}: day count, start list, credits and stand-in jobs are unchanged`, (await counts()) === before && fake.state.credits === 100, before);
+      check(`Q2 ${name}: the footer of all four pages is the recorded one`, foots.every((f) => f.startsWith("Recorded demo: real try-ons made by Clothsy AI on 1 January 2027")), foots[0]);
+      if (!Object.keys(env).length) { await phone(app, "/"); check(`Q2 ${name}: the spy works: the home page does ask for the credits`, fake.calls > calls, `${fake.calls} call`); }
+      await app.stop(); await fake.close();
+    }
+    // Recorded gifts take nothing from the limits of a normal gift.
+    const fake = await startFake(), app = await startApp(fake, { LIVE_DAILY_TRYONS: "3", LIVE_PER_VISITOR_TRYONS: "3" });
+    const ends = [];
+    for (let i = 0; i < 4; i++) ends.push((await replayed(app)).end.state);
+    const own = await app.finish();
+    check("Q2 after four recorded gifts a visitor still has the whole limit of 3", ends.every((s) => s === "done") && own.mode === "live" && own.end.state === "done" && fake.starts.length === 3, `${ends}; ${own.mode} ${own.end.state}`);
+    await app.stop(); await fake.close();
+  },
+
+  async Q3() {
+    const fake = await startFake(), app = await startApp(fake);
+    const g = await recorded(app), early = await send(app, g.r), wrong = await app.yes(g.r, "live");
+    check("Q3 no replay without a yes, and only a yes to the recorded text counts", early.status === 403 && wrong.status === 409 && (await app.see(g.r)).state === "created", `${early.status} ${wrong.status}`);
+    const yes = await app.yes(g.r, "recorded"), sent = await app.selfie(g.r);
+    const json = await app.call("POST", `/api/gifts/r/${g.r}/fit`, { photo: "abc" });
+    const raw = await fetch(`${app.url}/api/gifts/r/${g.r}/fit`, { method: "POST", body: photo, headers: { "content-type": "image/jpeg" } });
+    const now = await app.see(g.r);
+    check("Q3 a photo posted to a recorded gift is refused, in any form, and nothing starts", yes.state === "consented" && sent.status === 400 && sent.code === "NO_PHOTO_HERE" && json.status === 400 && raw.status === 400 && now.state === "consented" && now.photoSent === false && fake.calls === 0, `${sent.status} ${json.status} ${raw.status} ${now.state}`);
+    check("Q3 no photo bytes are in the database", !app.raw().includes(photo.subarray(200, 260).toString("latin1")) && (await app.sql("SELECT count(*) n FROM fittings WHERE gift_id IN (SELECT id FROM gifts WHERE mode='recorded')"))[0].n === 0);
+    const asks = { "other garments": { garmentIds: [WRAP] }, "two of the three": { garmentIds: SHORT.slice(0, 2) }, "another order": { garmentIds: [...SHORT].reverse() }, "another name": { recipientName: "Sam" }, "another giver": { giverName: "Sam" }, "no garments": { garmentIds: undefined } };
+    const got = [];
+    for (const [what, change] of Object.entries(asks)) got.push([what, (await recorded(app, { ...DEMO_ASK, ...change })).status]);
+    check("Q3 asking for a recorded gift with anything but the demo's own is refused", got.every(([, s]) => s === 400), got.map((x) => x.join(" ")).join(", "));
+    const normal = [];
+    for (const mode of [undefined, "live", "mock", "RECORDED", ["recorded"], { recorded: true }]) normal.push((await recorded(app, { ...DEMO_ASK, mode })).mode);
+    check("Q3 a normal gift never becomes recorded, whatever else it asks for", normal.every((m) => m === "live"), normal.join(" "));
+    fake.set({ down: 503 });
+    const failed = await app.play(), samples = await app.gift();
+    check("Q3 a failed live gift never falls back to the recording, nor does the next gift", failed.fit.state === "rejected" && failed.fit.mode === "live" && samples.mode === "mock", `${failed.fit.state} ${failed.fit.mode}, then ${samples.mode}`);
+    await app.stop(); await fake.close();
+  },
+
+  async Q4() {
+    await demo("Q4", { live: true });
+    await demo("Q4", { env: { CLOTHSY_MODE: "mock" }, notice: null, samples: true });
+  },
+
+  async Q5() {
+    const fake = await startFake(), app = await startApp(fake);
+    // Decline
+    const d = await recorded(app), dp = await phone(app, d.recipientPath), dm = await phone(app, d.giverPath);
+    await dp.click(tid("decline"));
+    await dp.waitForSelector(tid("declined"));
+    await dm.waitForFunction(() => /no thanks|declined|said no|not to/i.test(document.body.innerText), null, { timeout: 15000 }).catch(() => {});
+    const no = await send(app, d.r);
+    check("Q5 decline works and closes the gift on both phones", (await app.see(d.g, "g")).state === "declined" && no.status >= 400 && (await dm.locator(tid("result")).count()) === 0, no.status);
+    await shots(dp, "q5-recorded-declined");
+    // Erase
+    const e = await replayed(app), src = e.end.fittings?.[0]?.result?.src;
+    const ep = await phone(app, e.recipientPath), em = await phone(app, e.giverPath);
+    await pictures(ep); await pictures(em);
+    ep.on("dialog", (x) => x.accept());
+    await ep.click(tid("erase"));
+    await ep.waitForSelector(tid("expired"));
+    await em.waitForSelector(tid("expired"), { timeout: 15000 });
+    const gone = await fetch(app.url + src), still = await fetch(`${app.url}/recorded/${listing().pieces[0].file}`), texts = [await words(ep), await words(em)];
+    check("Q5 delete removes the gift on both phones; its picture link is dead", !gone.ok && (await app.see(e.r)).erased === true && (await ep.locator(tid("result")).count()) + (await em.locator(tid("result")).count()) === 0, gone.status);
+    check("Q5 both phones say the recorded pictures stay, and they do", still.ok && texts.every((t) => /This demo gift was deleted/.test(t) && /The recorded pictures are part of the demo and stay in it/.test(t) && !/results were deleted|pictures (were|are) deleted/i.test(t)), still.status);
+    await shots(ep, "q5-recorded-deleted"); await shots(em, "q5-recorded-deleted-maya");
+    // Reload in the middle of the wait, two tabs, and a server that dies meanwhile
+    const r = await recorded(app), one = await phone(app, r.recipientPath), two = await phone(app, r.recipientPath);
+    await one.click(tid("consent"));
+    await Promise.all([one, two].map((p) => p.waitForSelector(tid("send-selfie"))));
+    await Promise.all([one, two].map((p) => p.click(tid("send-selfie"))));
+    await Promise.all([one, two].map((p) => p.waitForSelector(tid("progress"))));
+    await one.waitForSelector(tid("measured"), { timeout: 15000 });
+    await one.reload();
+    await one.waitForSelector(tid("progress"));
+    const kept = await one.locator(tid("measured")).count();
+    const both = [await pictures(one), await pictures(two)];
+    const tries = await app.sql(`SELECT attempt FROM fittings WHERE gift_id=(SELECT id FROM gifts WHERE recipient_token='${r.r}')`), rows = (await app.call("GET", `/api/log?token=${r.r}`)).rows;
+    check("Q5 a reload in the middle of the wait goes on where it was", kept === 2 && allRecorded(both[0].map((x) => x.caption)), `${kept} pieces still ready`);
+    check("Q5 two tabs that both send make one replay, seen in both", both.every((b) => allRecorded(b.map((x) => x.caption))) && tries.length === 3 && tries.every((t) => t.attempt === 1) && rows.length === 3, `${tries.length} pieces, ${rows.length} log rows`);
+    await one.click(tid("pick-2"));
+    await app.until(r.r, ["never"], 1500);
+    check("Q5 a pick after all that reaches Maya", (await app.see(r.g, "g")).pick === 2);
+    // Expiry, and a restart of the server in the middle of the wait
+    const c = await recorded(app); await app.yes(c.r, "recorded"); await send(app, c.r);
+    await app.crash();
+    const again = await startApp(fake, {}, { db: app.db, at: Date.now() + app.offset + 17 * SEC }), back = await again.see(c.r);
+    check("Q5 a server restart in the middle of the wait loses nothing", back.state === "done" && JSON.stringify(await servedFiles(again, back)) === JSON.stringify(shippedFiles()), back.state);
+    await again.pass(25 * 60 * MIN);
+    const old = await again.see(c.r), oldPic = await fetch(again.url + back.fittings[0].result.src);
+    check("Q5 the gift still expires after 24 hours", old.state === "expired" && !oldPic.ok && fake.calls === 0, `${old.state} ${oldPic.status}`);
+    await again.stop(); await fake.close();
+  },
+
+  async Q6() {
+    const fake = await startFake(), app = await startApp(fake);
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 844 }, reducedMotion: "reduce", extraHTTPHeaders: { "x-test-visitor": ADDRESS } });
+    const page = await ctx.newPage(), moving = [];
+    const still = async () => { for (const f of page.frames()) moving.push(await f.evaluate(() => document.getAnimations().filter((a) => a.playState === "running" && a.effect.getComputedTiming().duration > 20).length)); };
+    /** Tab until this control has the focus, see that the focus shows, press Enter. */
+    const press = async (id) => {
+      for (let i = 0; i < 60; i++) {
+        for (const f of page.frames()) {
+          const ring = await f.evaluate((want) => { const a = document.activeElement; if (!document.hasFocus() || a?.dataset?.testid !== want) return null; const s = getComputedStyle(a); return s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0; }, id);
+          if (ring !== null) { await page.keyboard.press("Enter"); return ring; }
+        }
+        await page.keyboard.press("Tab");
+      }
+      throw new Error(`${id} cannot be reached with the Tab key`);
+    };
+    await page.goto(app.url + "/demo", { waitUntil: "load" });
+    const arjun = page.frameLocator('iframe[title^="Arjun"]'), maya = page.frameLocator('iframe[title^="Maya"]'), rings = [];
+    rings.push(await press("demo-start"));
+    await arjun.locator(tid("consent")).waitFor(); await still();
+    rings.push(await press("consent"));
+    await arjun.locator(tid("send-selfie")).waitFor(); await still();
+    rings.push(await press("send-selfie"));
+    await arjun.locator(tid("progress")).waitFor(); await still();
+    await app.pass(17 * SEC);
+    await arjun.locator(tid("result")).nth(2).waitFor({ timeout: 15000 }); await still();
+    const seen = await arjun.locator(tid("result-img")).evaluateAll((els) => els.map((e) => getComputedStyle(e).opacity));
+    rings.push(await press("pick-1"));
+    await maya.locator(tid("picked-badge")).waitFor({ timeout: 15000 });
+    check("Q6 the whole recorded demo works with Tab and Enter alone, and the focus always shows", rings.length === 4 && rings.every(Boolean), rings.join(" "));
+    check("Q6 with reduced motion nothing moves, and the pictures are there at once", moving.every((n) => n === 0) && seen.every((o) => o === "1"), `${moving.join("")} running, opacity ${seen}`);
+    await app.stop(); await fake.close();
+  },
+});
 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });

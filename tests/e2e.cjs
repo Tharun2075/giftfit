@@ -886,7 +886,15 @@ async function scopedLog(req, tok) {
       const n = p.locator('[data-testid="sample-notice"]');
       const box = (await n.count()) ? await n.boundingBox() : null;
       const text = box ? await n.innerText() : "";
-      said.push({ where: `${url} notice`, ok: !!box && box.y + box.height < 844 && /samples made by our stand-in/.test(text), s: box ? `ends at ${Math.round(box.y + box.height)} px` : "missing" });
+      // /demo plays the recorded gift, so its notice says that; it says samples once "Use my own photo instead" is tapped.
+      const says = url === "/demo" ? /replays one gift with real Clothsy AI try-ons, recorded on 1 January 2027\. Nothing is sent to Clothsy AI/ : /samples made by our stand-in/;
+      said.push({ where: `${url} notice`, ok: !!box && box.y + box.height < 844 && says.test(text), s: box ? `ends at ${Math.round(box.y + box.height)} px` : "missing" });
+      if (url === "/demo") {
+        await p.click('[data-testid="demo-own"]');
+        await p.waitForSelector("iframe");
+        said.push({ where: "/demo, own photo: notice", ok: /samples made by our stand-in/.test(await n.innerText()), s: "" });
+        await p.evaluate(() => (document.querySelector('meta[name="description"]').content = "")); // it describes the recorded gift
+      }
       await look(url);
     }
     const x = await newGift(req, "Arjun", SHORT);
@@ -923,7 +931,12 @@ async function scopedLog(req, tok) {
       seen.push({ where, s: bad ? t.slice(Math.max(0, bad.index - 40), bad.index + 40) : t.length > 200 ? "" : "page is empty" });
     };
     const answer = async (where, res, status) => { const e = (await res.json()).error || ""; seen.push({ where, s: res.status() === status && e && !DRESSED.test(e) ? "" : `${res.status()} ${e}` }); };
-    for (const url of ["/", "/demo"]) { await p.goto(URL + url); await read(p, url); }
+    await p.goto(URL + "/"); await read(p, "/");
+    await p.goto(`${URL}/demo`); // the sample gift is behind "Use my own photo instead"; the page before it is about the recorded gift
+    await p.click('[data-testid="demo-own"]');
+    await p.waitForSelector("iframe");
+    await p.evaluate(() => (document.querySelector('meta[name="description"]').content = ""));
+    await read(p, "/demo");
     const one = await newGift(req, "Arjun", ["printed-tunic"]);
     await p.goto(`${URL}/r/${one.r}`); await p.waitForSelector('[data-testid="consent"]'); await read(p, "yes page, 1 piece");
     await g.goto(`${URL}/g/${one.g}`); await g.waitForSelector('[data-testid="recipient-link"]'); await read(g, "giver, link, 1 piece");
@@ -1060,14 +1073,17 @@ async function scopedLog(req, tok) {
       await q.close();
       return h;
     };
+    const RECORDED_FOOT = (h) => /Recorded demo: real try-ons made by Clothsy AI on 1 January 2027/.test(h) && !/Sample mode|Every result is AI-generated|made by our stand-in, not by/.test(h);
     for (const u of [B + made.recipientPath, B + "/", B + "/demo", B + "/log"]) {
       const h = await html(u);
-      foot.push(/Try-on by Clothsy AI\. Every result is AI-generated/.test(h) && !/Sample mode/.test(h));
+      if (u === B + "/demo") foot.push(RECORDED_FOOT(h)); // in both modes /demo plays the recorded gift
+      else foot.push(/Try-on by Clothsy AI\. Every result is AI-generated/.test(h) && !/Sample mode/.test(h));
     }
     const footMock = [];
     for (const u of ["/", "/demo", "/log", `/r/${globalThis.t1.recipientTok}`]) {
       const h = await html(URL + u);
-      footMock.push(/made by our stand-in, not by Clothsy AI/.test(h) && !/Try-on by Clothsy AI|AI try-on by|Every result is AI-generated/.test(h));
+      if (u === "/demo") footMock.push(RECORDED_FOOT(h));
+      else footMock.push(/made by our stand-in, not by Clothsy AI/.test(h) && !/Try-on by Clothsy AI|AI try-on by|Every result is AI-generated/.test(h));
     }
     check("T12 footer, page description and log text follow the mode on every page (same build, both modes)", foot.length === 4 && foot.every(Boolean) && footMock.length === 4 && footMock.every(Boolean), `live=${foot} mock=${footMock}`);
     // A finished picture keeps the file name of the mode that made it, whatever mode the server is in now.

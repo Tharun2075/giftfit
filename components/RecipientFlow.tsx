@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { usePoll } from "./usePoll";
 import { ProgressStrip } from "./ProgressStrip";
 import { ResultReveal } from "./ResultReveal";
-import { AFTER_LIVE, COPY, HELD, LIVE_FAILED, OFF_NOTICE } from "@/lib/mode-copy";
+import { AFTER_LIVE, COPY, DEMO_COPY, HELD, LIVE_FAILED, OFF_NOTICE } from "@/lib/mode-copy";
+import { DEMO_SELFIE } from "@/lib/demo";
 import { useStepFocus } from "./useStepFocus";
 
 // Shrink to <=1600 px JPEG in the browser: keeps it under 4 MB and drops EXIF/GPS.
@@ -147,7 +148,22 @@ export function RecipientFlow({ token }: { token: string }) {
         </div>
       )}
 
-      {(gift.state === "consented" || (gift.state === "rejected" && !gift.liveFailed)) && (
+      {gift.mode === "recorded" && gift.state === "consented" && (
+        <div className="stack">
+          <h2 data-step tabIndex={-1}>{DEMO_COPY.selfieTitle}</h2>
+          <div className="card stack">
+            <figure className="result chosen" data-testid="chosen-selfie">
+              <img src={DEMO_SELFIE} width={1200} height={1600} alt="Selfie of Arjun, an AI-generated person, in front of a mirror" />
+              <figcaption className="caption"><strong>{DEMO_COPY.selfieLabel}</strong></figcaption>
+            </figure>
+            <p className="note">{DEMO_COPY.selfieNote}</p>
+            <button className="btn block" disabled={busy} onClick={() => post("fit", undefined, false)} data-testid="send-selfie">{DEMO_COPY.send}</button>
+            <button className="btn quiet" disabled={busy} onClick={() => post("decline")} data-testid="decline">Changed my mind, no thanks</button>
+          </div>
+        </div>
+      )}
+
+      {gift.mode !== "recorded" && (gift.state === "consented" || (gift.state === "rejected" && !gift.liveFailed)) && (
         <div className="stack">
           <h2 data-step tabIndex={-1}>{gift.state === "rejected" ? "Let's try another photo" : "Now a selfie"}</h2>
           {gift.state === "rejected" && (
@@ -201,7 +217,7 @@ export function RecipientFlow({ token }: { token: string }) {
       )}
 
       {gift.state === "declined" && <div className="card" data-testid="declined"><h2 data-step tabIndex={-1}>No problem</h2><p className="muted">You passed on this one. {afterLive ? AFTER_LIVE.closed : gift.photoSent ? copy.closed : "No photo was sent."}</p></div>}
-      {gift.state === "expired" && <div className="card" data-testid="expired"><h2 data-step tabIndex={-1}>{gift.erased ? "Your results were deleted" : "This fitting has expired"}</h2><p className="muted">{afterLive ? AFTER_LIVE.closed : gift.erased ? copy.closed : copy.expired}</p></div>}
+      {gift.state === "expired" && <div className="card" data-testid="expired"><h2 data-step tabIndex={-1}>{gift.erased ? copy.erasedTitle ?? "Your results were deleted" : "This fitting has expired"}</h2><p className="muted">{afterLive ? AFTER_LIVE.closed : gift.erased ? copy.closed : copy.expired}</p></div>}
       {msg && <p className="error" role="alert" data-testid="msg">{msg}</p>}
     </div>
   );

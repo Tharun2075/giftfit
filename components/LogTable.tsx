@@ -43,7 +43,7 @@ export function LogTable() {
   return (
     <div className="stack">
       <p className="hero-sub">{COPY[data.mode].log}</p>
-      <p className="note">{data.scope === "gift" ? "This gift" : "This server"}: <strong className="mono">{data.mode}</strong>{data.mode === "mock" ? " (in-process stand-in shaped to the published API)" : ""}</p>
+      <p className="note">{data.scope === "gift" ? "This gift" : "This server"}: <strong className="mono">{data.mode}</strong>{data.mode === "mock" ? " (in-process stand-in shaped to the published API)" : data.mode === "recorded" ? " (a replay, no requests)" : ""}</p>
       {data.scope === "all" && <div className="card">
         <strong>Needs review</strong>{" "}
         {data.review.length === 0 ? <span className="ok">✓ none</span> : (
@@ -61,7 +61,7 @@ export function LogTable() {
                 <td className="mono">{r.method} {r.path.replace(/\/tryons\/.+/, "/tryons/{id}")}</td>
                 <td className="mono">{r.idempotency_key ?? "-"}</td>
                 <td>{r.attempt > 1 ? <strong className="warn">retry {r.attempt - 1}</strong> : r.attempt}</td>
-                <td className={r.status && r.status < 300 ? "ok" : "error"}>{r.status ?? (r.code === "NO_ANSWER" ? "-" : "net")}</td>
+                <td className={r.mode === "recorded" ? "muted" : r.status && r.status < 300 ? "ok" : "error"}>{r.mode === "recorded" ? "replay" : r.status ?? (r.code === "NO_ANSWER" ? "-" : "net")}</td>
                 <td className="mono">{r.code ?? ""}</td>
                 <td>{r.consent === null ? "" : r.consent ? "true" : "false"}</td>
                 <td>{r.ms}</td>

@@ -2,8 +2,11 @@
 // live: the photo goes to Clothsy AI, which makes the try-on; Giftfit only passes it through.
 // mock: Clothsy AI is never called; our stand-in holds the photo (mock_uploads in lib/db.ts)
 //       and puts a garment picture on it, or beside it when no face is found. Never claim AI, a fit or a speed here.
-// Put any new claim about the photo, the pictures or the service in this file, for both modes.
-export type Mode = "mock" | "live";
+// recorded: /demo only. Nothing is sent anywhere: real Clothsy AI results of RECORDED_ON, shipped with the app, are shown
+//       again after the time each one took. The person in them is AI-generated. Never say "live" here.
+// Put any new claim about the photo, the pictures or the service in this file, for every mode.
+export type Mode = "mock" | "live" | "recorded";
+export const RECORDED_ON = "1 January 2027"; // the day of every run in public/recorded/recorded.json
 type Copy = {
   site: string; // page description
   headline: [string, string]; // home page, two lines
@@ -42,6 +45,7 @@ type Copy = {
   /** Delete buttons on the recipient's page: under the results, and when a piece has left the catalogue. */
   eraseResults: string;
   eraseUnavailable: string;
+  erasedTitle?: string; // the recipient's page after a delete, if not "Your results were deleted"
   eraseNote?: string; // read before the tap on the second one
   /** The giver's page once the results are gone: deleted by the recipient, or timed out. */
   giverErased: { title: string; text: (name: string) => string };
@@ -186,6 +190,75 @@ export const COPY: Record<Mode, Copy> = {
     caption: "Sample picture, not a real try-on",
     file: "giftfit-sample-picture",
     alt: (name, garment) => `Sample picture: the ${garment} shown with the photo ${name} sent. Not a real try-on.`,
+  },
+  recorded: {
+    site: `Gift clothes they have already tried on. This demo replays real Clothsy AI try-ons recorded on ${RECORDED_ON}.`,
+    notice: `This demo replays one gift with real Clothsy AI try-ons, recorded on ${RECORDED_ON}. Nothing is sent to Clothsy AI and no credit is used.`,
+    headline: ["Gift clothes they have", "already tried on."],
+    pitch: "Maya shortlisted three pieces. Arjun says yes, sends one selfie and picks a favourite. Maya sees the try-ons and the pick before she pays.",
+    counter: "Arjun tries all of them with one selfie and chooses a favourite.",
+    perPiece: "Each piece is one recorded try-on.",
+    invite: (n, giver) => `You are playing Arjun. See ${n > 1 ? "them" : "it"} on him before ${giver} buys.`,
+    choice: (n) => `They choose whether to try ${n > 1 ? "them" : "it"} on; nothing happens without their yes.`,
+    retake: "The replay stopped. It can be started again.",
+    missed: (garment) => `There is no recorded try-on of the ${garment}`,
+    gone: "tried on or picked",
+    busy: "This gift is already being replayed.",
+    notReady: "The recorded try-ons are not ready yet.",
+    badPick: "Pick one of the finished try-ons.",
+    garmentNo: "There is no recorded try-on of this piece.",
+    noStart: "The replay could not start.",
+    noFinish: "The replay did not finish.",
+    noResult: "The replay did not finish.",
+    pieceNo: "There is no recorded try-on of this piece.",
+    footer: `Recorded demo: real try-ons made by Clothsy AI on ${RECORDED_ON}, of an AI-generated person. Fit, colour and drape may differ from the real garment.`,
+    log: `These rows are a replay, not requests. Each one stands for a real Clothsy AI try-on recorded on ${RECORDED_ON}, with the time it took then. This gift sent nothing to Clothsy AI and used no credit.`,
+    how: (n) => `His selfie is already chosen, and Clothsy AI made ${n > 1 ? "these try-ons" : "this try-on"} from it on ${RECORDED_ON}.`,
+    retention: (giver) => [
+      "Arjun is an AI-generated person. This demo never asks for a photo of you.",
+      "Nothing is sent to Clothsy AI. The recorded try-ons are shown again, each after the time it took then.",
+      `${giver} sees the try-ons and the pick, not the selfie.`,
+      "This demo gift closes after 24 hours, or sooner if you delete it. The recorded pictures are part of the demo and stay in it.",
+    ],
+    agree: (n) => `Say yes as Arjun (an adult, AI-generated) and try ${n > 1 ? "them" : "it"} on`,
+    closed: "This demo gift is gone. The recorded pictures are part of the demo and stay in it.",
+    expired: "This demo gift has ended. The recorded pictures are part of the demo and stay in it.",
+    kept: "This demo gift closes after 24 hours. The recorded pictures are part of the demo and stay in it.",
+    eraseResults: "Delete this demo gift now",
+    eraseUnavailable: "Delete this demo gift now",
+    erasedTitle: "This demo gift was deleted",
+    giverErased: { title: "This demo gift was deleted", text: (name) => `${name} deleted it, so this link no longer shows the try-ons. The recorded pictures are part of the demo and stay in it.` },
+    giverExpired: "A demo gift closes 24 hours after its try-ons are shown. The recorded pictures are part of the demo and stay in it.",
+    giverKept: "This demo gift closes after 24 hours.",
+    waiting: (n) => `Replaying ${n > 1 ? `${n} recorded try-ons` : "one recorded try-on"}`,
+    steps: (ready, n) => ["Selfie chosen", "Replaying the wait", ...(ready > 0 ? [`${ready} of ${n} ready`] : [])],
+    working: "replaying...",
+    turn: "replaying...",
+    slow: [],
+    speed: `Each piece takes the time it took on ${RECORDED_ON}.`,
+    noCredit: "",
+    resultOn: (name) => `On ${name}`,
+    doneFor: (name, done) => `${name} tried on ${done > 1 ? `${done} pieces` : "your pick"}`,
+    doneYou: (garment) => `Arjun in the ${garment}`,
+    caption: `Real Clothsy AI try-on, recorded ${RECORDED_ON}. Fit, colour and drape may differ`,
+    file: "giftfit-recorded-ai-try-on",
+    alt: (name, garment) => `Recorded AI try-on of ${name}, an AI-generated person, wearing the ${garment}. Fit, colour and drape may differ from the real garment.`,
+  },
+};
+
+/** /demo: the recorded gift, and the way to play it with the visitor's own photo. */
+export const DEMO_COPY = {
+  intro: "You play both people: Maya shortlisted three pieces for Arjun. Say yes as Arjun, send his AI-generated selfie, pick a favourite, and watch the try-ons and the pick land on Maya's screen.",
+  selfieTitle: "Arjun's selfie",
+  selfieLabel: "AI-generated person",
+  selfieNote: "Already chosen for you. No photo of yours is needed.",
+  send: "Send this selfie",
+  measured: (s: number) => `Recorded on ${RECORDED_ON}: ${s} s`,
+  own: "Use my own photo instead",
+  /** Beside that choice. live: the site runs in live mode; whether a try-on is free right now is asked after the tap. */
+  ownNote: {
+    live: "Adults only. Clothsy AI makes new try-ons from your photo while live try-ons are available. Otherwise you get sample pictures, and the page says why.",
+    mock: "Adults only. You get sample pictures made by our stand-in: not real try-ons, and not made by Clothsy AI.",
   },
 };
 

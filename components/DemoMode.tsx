@@ -2,37 +2,43 @@
 import { useState } from "react";
 import { fetchRetry, WAKING } from "./net";
 import { showMode } from "./giftMode";
+import { DEMO } from "@/lib/demo";
+import { DEMO_COPY } from "@/lib/mode-copy";
 
 // Play both parts on one phone: two live pages (giver + recipient) side by side on
 // wide screens, as tabs on a phone. Both keep polling, so the handoff is visible.
-export function DemoMode() {
+// Start replays the recorded gift. The second choice makes a normal gift, for the visitor's own photo.
+export function DemoMode({ site }: { site: "mock" | "live" }) {
   const [paths, setPaths] = useState<{ g: string; r: string } | null>(null);
   const [tab, setTab] = useState<"g" | "r">("r");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"recorded" | "own" | null>(null);
   const [waking, setWaking] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  async function start() {
-    setBusy(true);
+  async function start(kind: "recorded" | "own") {
+    setBusy(kind);
     setErr(null);
     try {
-      const r = await fetchRetry("/api/gifts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ garmentIds: ["white-mandarin-shirt", "tan-overshirt", "grey-linen-henley"], recipientName: "Arjun", giverName: "Maya" }) }, setWaking);
+      const r = await fetchRetry("/api/gifts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(kind === "recorded" ? { ...DEMO, mode: "recorded" } : DEMO) }, setWaking);
       const j = await r.json();
       if (!r.ok) throw new Error("bad");
       showMode({ mode: j.mode, note: j.modeNote }); // the notice and footer around the two phones follow this gift
       setPaths({ g: j.giverPath, r: j.recipientPath });
     } catch {
-      setErr("We could not reach the demo just now. Please tap Start the demo again.");
+      setErr("We could not reach the demo just now. Please tap again.");
     }
-    setBusy(false);
+    setBusy(null);
   }
   if (!paths)
     return (
       <div className="stack narrow">
         <h1>Demo mode</h1>
-        <p className="hero-sub">You play both people: Maya shortlisted three pieces for Arjun. Accept as Arjun, add one photo, pick a favourite, and watch the results and the pick land on Maya&apos;s screen.</p>
-        <button className="btn block" onClick={start} disabled={busy} data-testid="demo-start">{busy ? (waking ? WAKING : "Setting up...") : "Start the demo"}</button>
+        <p className="hero-sub">{DEMO_COPY.intro}</p>
+        <button className="btn block" onClick={() => start("recorded")} disabled={!!busy} data-testid="demo-start">{busy === "recorded" ? (waking ? WAKING : "Setting up...") : "Start the demo"}</button>
         {err && <p className="note" role="status" data-testid="demo-err">{err}</p>}
-        <p className="note">Use a photo of yourself (adults only).</p>
+        <div className="own">
+          <button className="btn secondary" onClick={() => start("own")} disabled={!!busy} data-testid="demo-own">{busy === "own" ? (waking ? WAKING : "Setting up...") : DEMO_COPY.own}</button>
+          <p className="note" data-testid="demo-own-note">{DEMO_COPY.ownNote[site]}</p>
+        </div>
       </div>
     );
   return (
