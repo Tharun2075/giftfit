@@ -63,6 +63,7 @@ export function scrubUrls(t: string): string {
 
 // logPath: a fixed label logged instead of the real path (the resultUrl is a secret link).
 function loggingFetch(ctx: Ctx, base: typeof fetch, logPath?: string): typeof fetch {
+  let refused: string | null = null; // the last answer, when it said that nothing was started
   return (async (input: RequestInfo | URL, init: RequestInit = {}) => {
     const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
     const p = logPath ?? url.pathname.replace(/^.*\/api\/v1/, "");
@@ -85,7 +86,8 @@ function loggingFetch(ctx: Ctx, base: typeof fetch, logPath?: string): typeof fe
     // Not sent, so not logged. 409 is a status the SDK does not retry.
     if (await giftClosed(ctx, method, p, key)) return Response.json({ error: "This gift is closed.", code: "GIFT_CLOSED" }, { status: 409 });
     if (ctx.mode === "live" && method === "POST" && p === "/tryons" && !(await startPlace()))
-      return Response.json({ error: "Waiting for a free place.", code: "WAITING_TURN" }, { status: 409 });
+      // No place for a retry: Clothsy's own refusal stands, or a dead service would look like a queue.
+      return Response.json({ error: refused ? "The service refused this start." : "Waiting for a free place.", code: refused ?? "WAITING_TURN" }, { status: 409 });
     const t0 = now();
     let res: Response;
     try {
@@ -107,6 +109,7 @@ function loggingFetch(ctx: Ctx, base: typeof fetch, logPath?: string): typeof fe
         code = (await res.clone().json()).status ?? null; // pending | success | failed
       } catch {}
     }
+    refused = code === "UNAVAILABLE" || code === "START_FAILED" ? code : null;
     const ra = res.headers.get("retry-after");
     await run(
       "INSERT INTO request_log(at,mode,gift_id,method,path,idempotency_key,attempt,status,code,ms,consent,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
