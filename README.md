@@ -9,7 +9,7 @@
 - **Finished:** 18 of 18, with 0 errors, for 18 credits.
 - **Time from start to ready:** median 12.2 s, fastest 6.5 s, slowest 21.2 s, with up to 6 started at once. The photo upload (about 0.6 s) and the download (about 0.5 s) come on top.
 - **AI label:** Clothsy's own label was inside 18 of 18 files.
-- **Garment kept its shape and details:** 15 of 18, judged by eye by one person, not a formal test. The 3 misses: the wrap top on the man, twice, and the white shirt once, which came back knee-long on the full-length photo. On the woman the wrap top counts as kept, but its front crossing is softer.
+- **Garment kept its shape and details:** 15 of 18, judged by eye by an AI assistant, not a formal test. The 3 misses: the wrap top on the man, twice, and the white shirt once, which came back knee-long on the full-length photo. On the woman the wrap top counts as kept, but its front crossing is softer.
 - **Colour:** small shifts on several pictures (the henley a little bluer, the overshirt a little lighter, the wrap top paler).
 - **What we changed:** the wrap top is not offered in live mode.
 
