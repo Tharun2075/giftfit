@@ -36,7 +36,7 @@ export function ResultReveal({ fit, mode, recipientName, delay = 0 }: { fit: Fit
         <img src={fit.result.src} alt={fit.result.alt} data-testid="result-img" />
         <div className="tissue" ref={tissue} aria-hidden="true">for {recipientName}</div>
         <figcaption className="caption" data-testid="caption">
-          {COPY[mode].caption}.{mode === "live" && fit.fitSeconds ? ` Fitted in ${fit.fitSeconds} s.` : ""}
+          {COPY[mode].caption}.{mode !== "mock" && fit.fitSeconds ? ` Fitted in ${fit.fitSeconds} s.` : ""}
         </figcaption>
       </figure>
     </div>
