@@ -229,7 +229,7 @@ export async function afterLiveFailed(t: string, choice: "retry" | "samples", vi
   const off = await liveOff(idsOf(g).length, visitor, true);
   if (off) {
     await cas(g, "rejected", { reject_code: LIVE_OFF[off] });
-    throw new GiftError("STILL_OFF", "It still does not work. You can try again later.", 503);
+    throw new GiftError("STILL_OFF", "It still does not work. You can try again later.", 409); // not 503: the page takes that for a server waking up and asks again by itself
   }
   await setLiveOn();
   return (await cas(g, "consented", { reject_code: null, reject_reason: null })) ?? byId(g.id);
