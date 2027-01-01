@@ -2,7 +2,7 @@
 // Run: URL=http://host:port ADMIN=<LOG_ADMIN_TOKEN> node tests/e2e.cjs   (CDP_URL=http://... to attach to a running Chrome)
 // Needs the server started with GIFTFIT_TEST_HOOKS=1, CLOTHSY_MODE=mock and LOG_ADMIN_TOKEN=<same as ADMIN>.
 // Covers T1 (3-garment shortlist, two phones), T2a-g, T3, T9-T20. T8 is a build grep (see README).
-// T11-T12 read the database files, so run this on the same machine as the server. T12 and T16 start their own live-mode servers; T16 also starts a fake Clothsy, so no real one is called.
+// T11-T12 read the database files, so run this on the same machine as the server. T12 and T16 start their own live-mode servers, each with a fake Clothsy, so no real one is called.
 const { chromium } = require("playwright");
 const fs = require("fs");
 const os = require("os");

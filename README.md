@@ -4,7 +4,16 @@
 
 **Today the hosted demo runs in sample mode.** The code calls Clothsy AI through the official `clothsy-ai` SDK, and it has two modes. In sample mode a stand-in inside Giftfit's own server answers, and every picture is captioned "Sample picture, not a real try-on". In live mode Clothsy AI makes the pictures. The mode belongs to each gift, so one gift never mixes live and sample pictures. When live try-ons are used up or not available, new gifts are sample gifts and the page says why.
 
-<!-- LIVE-NUMBERS -->
+**Measured on the real Clothsy API, 1 January 2027:** 18 try-ons, made from 3 AI-generated photos (a man's selfie, a man full length, a woman to the hips) and 6 garments.
+
+- **Finished:** 18 of 18, with 0 errors, for 18 credits.
+- **Time from start to ready:** median 12.2 s, fastest 6.5 s, slowest 21.2 s, with up to 6 started at once. The photo upload (about 0.6 s) and the download (about 0.5 s) come on top.
+- **AI label:** Clothsy's own label was inside 18 of 18 files.
+- **Garment kept its shape and details:** 15 of 18, judged by eye by one person, not a formal test. The 3 misses: the wrap top on the man, twice, and the white shirt once, which came back knee-long on the full-length photo. On the woman the wrap top counts as kept, but its front crossing is softer.
+- **Colour:** small shifts on several pictures (the henley a little bluer, the overshirt a little lighter, the wrap top paler).
+- **What we changed:** the wrap top is not offered in live mode.
+
+This is a small sample, from one day, with AI-made people only. It says nothing about fit, size or accuracy in general.
 
 **Giftfit is a gifting app written for the Clothsy AI virtual try-on API** (HackTheFashion Global'26, track: Try-On Commerce). The giver shortlists up to three pieces and sends a link. The recipient says yes on their own phone (18+), takes one selfie, and sees every piece in a picture of themselves. They tap a favourite, and the giver sees the try-ons and the pick before paying. The giver gets an answer from the person who will wear it. The giver sees the finished try-on pictures, never the selfie file.
 
@@ -133,7 +142,7 @@ Start the production build in mock mode with the test hooks on, then run the bro
     CLOTHSY_MODE=mock GIFTFIT_TEST_HOOKS=1 MOCK_LATENCY_MS=5000 LOG_ADMIN_TOKEN=<16+ chars> npx next start -p 3000
     URL=http://127.0.0.1:3000 ADMIN=<same token> node tests/e2e.cjs     # CDP_URL=http://127.0.0.1:<port> attaches to a running Chrome
 
-| Test | What it proves | Result (2026-12-28) |
+| Test | What it proves | Result (2027-01-01) |
 |---|---|---|
 | T1 | Giver shortlists 3 (a 4th is disabled). Recipient consents and sends one selfie. 3 POST /tryons, each `consent:true`, own key, 202. 3 results with caption and alt text on both screens. Recipient's pick shows on the giver screen. Result JPEG carries the XMP label for a sample picture, makes no AI claim, and is served as `giftfit-sample-picture.jpg`. | PASS, 3 results |
 | T2a | Two devices tap consent within 1 s and both upload: still exactly 3 POST /tryons and 3 charges for 3 pieces | PASS |
@@ -147,7 +156,7 @@ Start the production build in mock mode with the test hooks on, then run the bro
 | T8 | Built with a sentinel key: 0 hits for the variable name or the value in `.next/static`, no `NEXT_PUBLIC_` anywhere | PASS (`CLOTHSY_API_KEY=clothsy_live_SENTINEL npx next build && grep -rl "CLOTHSY_API_KEY\|SENTINEL" .next/static` prints nothing) |
 | T9 | `/api/log` gives 404 for anonymous users, a wrong admin token or an unknown gift token. A gift token returns only that gift's rows. `x-admin-token` returns all gifts. No `img_`, no result URL and no gift token in any log response, and no result URL in any gift response. `/log` stays private without a token. | PASS |
 | T11 | The selfie is gone from the database after every ending: done (all 3 results still delivered), photo rejected, declined, erased, expired, every piece failed, abandoned past the limit (with and without other visits), erased during a slow download. The test counts rows and also searches the raw database files for marker bytes put in the photo. A photo sent to a closed gift is refused and not stored. | PASS |
-| T12 | A second server in live mode with a sentinel key and an old database: leftover photos from the first version are purged at start, the consent text, footer, page description and log text are the live wording (and the sample wording on the mock server, from the same build), and the key is not in anything sent to the page. A saved picture's file name follows the mode that made it. Before consent the live page states Clothsy's 90 days and AI training; the declined, erased and expired screens repeat it, say whom to ask for earlier deletion, and fit a 390 px phone. The giver's erased, expired and finished pages do not claim that every copy is gone. Home, the giver page and the yes page keep the live words. No Clothsy call is made. | PASS |
+| T12 | A second server in live mode with a sentinel key and an old database: leftover photos from the first version are purged at start, the consent text, footer, page description and log text are the live wording (and the sample wording on the mock server, from the same build), and the key is not in anything sent to the page. A saved picture's file name follows the mode that made it. Before consent the live page states Clothsy's 90 days and AI training; the declined, erased and expired screens repeat it, say whom to ask for earlier deletion, and fit a 390 px phone. The giver's erased, expired and finished pages do not claim that every copy is gone. Home, the giver page and the yes page keep the live words. The service here is a fake on the same machine. | PASS |
 | T13 | Mock pictures of all 6 garments, read back pixel by pixel: the garment is an opaque, unwarped cut-out with an even white edge below the chin, nothing outside the sticker and its shadow has changed, and the caption is readable. A garment without a cut-out becomes a photo card. When no face is found (drawn people tilted 45 and 90 degrees, upside down, at the bottom edge, in a 500x4000 photo), the whole photo is shown smaller with every pixel unchanged, and the sticker sits fully outside it. | PASS |
 | T14 | On a phone, each new step's heading comes into view and takes the focus, with no smooth scrolling under reduced motion. The mock screens show no seconds, speed, credit or AI claim. Each step starts at its heading, not at the page footer, and stops on a clean edge. The mock wait strip shows only states that have happened, each on one line. Deleted results are called deleted, not expired. The mock picture keeps the whole head of tall, wide, off-centre and rotated photos, not stretched. `/demo` is Maya's gift of the white shirt, tan overshirt and grey linen henley to Arjun. | PASS |
 | T15 | A stored gift whose garment has left the catalogue: both pages open with a plain message, and nothing can be fitted, shown or picked. Erase and decline still return success and delete the selfie and the pictures, while fitting and when finished. Expiry and the 9 minute limit do too. Opening the link mid-fitting stops the fitting and deletes the selfie. | PASS |
@@ -157,7 +166,34 @@ Start the production build in mock mode with the test hooks on, then run the bro
 | T19 | "Wrap it" (mouse or keyboard) shows "Wrapped", a status region says so and that nothing was bought, the state stays while the page updates, and a new pick starts unwrapped. | PASS |
 | T20 | Broken JSON, `null` or an empty body to the POST routes gives 400 with a short message, and the gift is untouched. | PASS |
 
-99/99 checks pass, plus T8 and `tsc --noEmit`.
+100/100 checks pass, twice in a row, plus T8 and `tsc --noEmit`.
+
+### Live mode tests
+
+T21 to T29, R1 to R6 and D1 to D3 run the live mode against `tests/fake-clothsy.cjs`, a fake Clothsy on the same machine. They need no key and never call the real service. Each test starts its own server, database and ports, and at most 4 run at a time:
+
+    npm run build && node tests/live.cjs        # or only some: node tests/live.cjs T21 R4
+
+| Test | What it proves | Result (2027-01-01) |
+|---|---|---|
+| T21 | A live gift gives 3 pictures on both phones, each with the AI caption and alt text. All 6 served files have the same sha256 as the files the service sent, with the AI label inside. PNG and WebP results keep their bytes and get the right type and file ending. A file that is no picture is not shown or stored. | PASS |
+| T22 | No credits, a refused key, or a 502 or 503 on every start: new gifts are sample gifts, both phones and the home page say why, and nothing more is sent to the service. | PASS |
+| T23 | A yes counts only for the text that was read. If live goes off while the consent page is open, the old yes gets 409, the page shows the new text, and no photo can be sent until there is a new yes. The same holds the other way round. | PASS |
+| T24 | The service fails after the selfie was sent: the page says so and never changes to samples by itself. "Try again" and "See sample pictures instead" both ask for a new selfie, and the first one is not used. | PASS |
+| T25 | The limits per day and per visitor hold when two gifts of 3 start at the same moment. The visitor is stored only as a keyed hash, which is gone after 24 hours. | PASS |
+| T26 | 15 pieces at once: never more than 12 calls in any 60 seconds, the rest say they are waiting their turn, and all 15 finish, each started once. | PASS |
+| T27 | A database made by an older version opens. Its finished gift still shows its samples, and its open gift asks for consent again and can be played. | PASS |
+| T28 | A slow try-on: the page says it takes longer than usual at 35 s, not before 30 s. At 65 s it still checks, and the bar is not full. | PASS |
+| T29 | One of three try-ons fails: two are shown, the third is named, and nobody is told that no credit was used. | PASS |
+| R1 | The database is lost twice in one day: the day's 10 try-ons are still the limit. A missing budget setting gives one clear warning in the log. | PASS |
+| R2 | The credits held back stay untouched until 22 January. From then on 10 a day are given out, also after a restart with an empty database. | PASS |
+| R3 | Credits cannot be read: nothing is started, and the gift says why. | PASS |
+| R4 | Two gifts at the same moment near the reserve: not one start goes below it. Running try-ons count as used before they are charged. | PASS |
+| R5 | 2 try-ons left and a shortlist of 3: all three are samples. A shortlist of 2 is still live. | PASS |
+| R6 | The wrap top is not offered in live mode, and a direct request for it is refused. Sample mode still has it. | PASS |
+| D1 to D3 | `/demo` played tap by tap in a real browser, on both phones: live, with no credits, and with the day's try-ons used up. | PASS |
+
+111/111 checks pass, twice in a row. To see that the tests notice a fault, we broke three rules on purpose, each in its own copy: the unchanged result file, the reserve, and the check of which consent text was read. T21, then R1, R2, R4 and R5, then T23 failed, as they should.
 
 ## Limits
 

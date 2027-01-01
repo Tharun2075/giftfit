@@ -1,4 +1,4 @@
-// Giftfit live-mode tests T21 to T29 and R1 to R6, plus D1 to D3 (/demo played by hand on both phones).
+// Giftfit live-mode tests T21 to T29 and R1 to R6, plus D1 to D3 (/demo played tap by tap on both phones).
 // Every live server here talks to tests/fake-clothsy.cjs on 127.0.0.1. The real Clothsy AI is never called and no key is needed.
 // Run after `npm run build`:  node tests/live.cjs [T21 R4 ...]
 //   CDP_URL=http://127.0.0.1:<port>  attach to a running Chrome instead of starting one
