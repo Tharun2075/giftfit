@@ -1,11 +1,13 @@
 import { DemoMode } from "@/components/DemoMode";
-import { SampleNotice } from "@/components/SampleNotice";
-export const metadata = { title: "Giftfit demo mode" };
+import { ModeNotice } from "@/components/ModeText";
+import { mode } from "@/lib/clothsy";
+import { COPY } from "@/lib/mode-copy";
+export const metadata = { title: "Giftfit demo mode", description: COPY.recorded.site };
 export default function Demo() {
   return (
     <main className="wrap stack">
-      <SampleNotice />
-      <DemoMode />
+      <ModeNotice page={{ mode: "recorded", note: null }} />
+      <DemoMode site={mode()} />
     </main>
   );
 }

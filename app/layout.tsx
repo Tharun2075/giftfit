@@ -3,8 +3,9 @@ import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { pageMode } from "@/lib/live";
+import { byAnyToken } from "@/lib/gifts";
 import { FooterMode } from "@/components/ModeText";
-import { COPY } from "@/lib/mode-copy";
+import { COPY, type Mode } from "@/lib/mode-copy";
 import "./globals.css";
 
 const display = Instrument_Serif({ weight: "400", subsets: ["latin"], variable: "--font-display" });
@@ -12,7 +13,15 @@ const body = Geist({ subsets: ["latin"], variable: "--font-body" });
 const mono = Geist_Mono({ subsets: ["latin"], variable: "--font-mono" });
 
 // headers(): read the mode when a page is asked for, not when the app was built.
-const modeNow = async () => (await pageMode(await headers(), 3)).mode;
+// /demo and the pages of a recorded gift do not ask: that question would go to Clothsy AI. proxy.ts says which page this is.
+async function modeNow(): Promise<Mode> {
+  const h = await headers();
+  const asked = new URL(h.get("x-giftfit-page") ?? "/", "http://giftfit.invalid");
+  if (asked.pathname === "/demo") return "recorded";
+  const token = asked.pathname === "/log" ? asked.searchParams.get("token") : /^\/[gr]\/([^/]+)/.exec(asked.pathname)?.[1];
+  if (token && (await byAnyToken(token))?.mode === "recorded") return "recorded";
+  return (await pageMode(h, 3)).mode;
+}
 export async function generateMetadata(): Promise<Metadata> {
   return { title: "Giftfit", description: COPY[await modeNow()].site };
 }
@@ -25,10 +34,12 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     <html lang="en" data-theme="light" className={`${display.variable} ${body.variable} ${mono.variable}`}>
       <body>
         <header className="top">
-          <Link href="/" className="wordmark">
+          {/* A full load: the footer's text belongs to the page that was asked for. */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          <a href="/" className="wordmark">
             <img src="/logo-mark.svg" alt="" width={34} height={34} />
             Giftfit
-          </Link>
+          </a>
           <nav className="nav">
             <Link href="/demo">Try the demo</Link>
           </nav>

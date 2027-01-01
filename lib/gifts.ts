@@ -2,11 +2,13 @@ import "server-only";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { InValue } from "@libsql/client";
 import { all, db, one, run } from "./db";
-import { client, errCode, garmentImageId, mayStart, mode, resultBytes, scrubUrls, type Mode } from "./clothsy";
+import { client, errCode, garmentImageId, mayStart, mode, resultBytes, scrubUrls, type Mode as ServiceMode } from "./clothsy";
 import { now as clock } from "./clock";
 import { endStart, giftNeverStarted, liveOff, neverStarted, releaseStart, reserveStarts, setLiveOff, setLiveOn, sweepLive, type OffReason } from "./live";
 import { burnCaption } from "./caption";
-import { COPY } from "./mode-copy";
+import { COPY, type Mode } from "./mode-copy";
+import { DEMO } from "./demo";
+import { recordedPicture, recordedPiece } from "./recorded";
 import { garmentById, offered, type Garment } from "./garments";
 
 // Gift state machine. A gift is one recipient, one consent, one selfie and a
@@ -21,6 +23,7 @@ import { garmentById, offered, type Garment } from "./garments";
 //                                                         └──retake──┘                          │
 //   live only: consented/fitting ──service gone──▶ rejected (LIVE_DOWN | LIVE_USED_UP)
 //              ──"Try again"──▶ consented | ──"See sample pictures instead"──▶ created, now a mock gift
+//   recorded (/demo only): the same states, but each fitting is done by the clock alone (replay()). No service is ever called.
 //            any state ──link 7 d / result 24 h / erase──▶ expired ◀────────────────────────────┘
 //   fitting: fitting ──success──▶ done | fitting ──422/failed/download error──▶ rejected
 
@@ -48,7 +51,8 @@ export type Gift = {
   needs_review: string | null;
   created_at: number;
   expires_at: number;
-  /** Who makes this gift's pictures. Set when the gift is made; live can become mock only before a yes to that mode. */
+  /** Who makes this gift's pictures. Set when the gift is made; live can become mock only before a yes to that mode.
+   *  recorded is set by createRecordedGift alone, and never changes. */
   mode: Mode;
   /** Why a gift on a live server is a mock one. */
   mode_note: OffReason | null;
@@ -109,6 +113,11 @@ export class GiftError extends Error {
 }
 
 const token = () => randomBytes(18).toString("base64url");
+/** The service that makes this gift's pictures. A recorded gift has none, so no client can be built for it. */
+function serviceOf(g: Gift): ServiceMode {
+  if (g.mode === "recorded") throw new Error("a recorded gift calls no service");
+  return g.mode;
+}
 const idsOf = (g: Gift) => JSON.parse(g.shortlist) as string[];
 /** The gift's garments that are still in the catalogue. */
 export const shortlistOf = (g: Gift): Garment[] => idsOf(g).map(garmentById).filter((x): x is Garment => !!x);
@@ -190,8 +199,21 @@ export async function createGift(giverName: string, recipientName: string, garme
   const gn = clean(giverName, 40) || "Someone";
   if (!rn) throw new GiftError("NAME_REQUIRED", "Add the recipient's first name.");
   const off = mode() === "live" ? await liveOff(ids.length, visitor) : null;
-  const m: Mode = mode() === "live" && !off ? "live" : "mock";
+  const m: ServiceMode = mode() === "live" && !off ? "live" : "mock";
   if (!allOffered(ids, m)) throw new GiftError("GARMENT_NOT_LIVE", "One of these pieces is not offered for live try-ons. Pick another one.");
+  return insertGift(gn, rn, ids, m, off);
+}
+
+/** The gift /demo plays: always the same people and pieces, so it asks no service and counts toward no limit. */
+export async function createRecordedGift(asked: { garmentIds?: unknown; recipientName?: unknown; giverName?: unknown }) {
+  await sweep();
+  const { garmentIds, recipientName, giverName } = asked;
+  if (JSON.stringify({ garmentIds, recipientName, giverName }) !== JSON.stringify(DEMO))
+    throw new GiftError("RECORDED_DEMO_ONLY", "Only the demo's own gift can be replayed.", 400);
+  return insertGift(DEMO.giverName, DEMO.recipientName, DEMO.garmentIds, "recorded", null);
+}
+
+async function insertGift(gn: string, rn: string, ids: string[], m: Mode, off: OffReason | null) {
   const now = clock();
   const gift = { id: randomUUID(), giver: token(), recipient: token(), mode: m, note: off };
   await run(
@@ -201,7 +223,7 @@ export async function createGift(giverName: string, recipientName: string, garme
   return gift;
 }
 
-const allOffered = (ids: string[], m: Mode) => ids.every((id) => offered(m).some((x) => x.id === id));
+const allOffered = (ids: string[], m: ServiceMode) => ids.every((id) => offered(m).some((x) => x.id === id));
 const LIVE_OFF = { down: "LIVE_DOWN", used_up: "LIVE_USED_UP" } as const;
 const offReason = (g: Gift): OffReason | null =>
   g.state !== "rejected" ? null : g.reject_code === LIVE_OFF.down ? "down" : g.reject_code === LIVE_OFF.used_up ? "used_up" : null;
@@ -370,8 +392,8 @@ export async function pick(t: string, choice: unknown) {
   return (await cas(g, "done", { pick: value })) ?? byId(g.id);
 }
 
-/** Recipient sends the selfie. Consent is checked here, before any Clothsy call. */
-export async function startFit(t: string, photo: Uint8Array, contentType: string, visitor: string) {
+/** May a fitting start now? Consent is checked here, before anything is sent or replayed. */
+async function readyToFit(t: string): Promise<Gift> {
   const g = await byToken("r", t);
   if (!g) throw new GiftError("NOT_FOUND", "This gift link is not valid.", 404);
   const cur = await advance(g);
@@ -381,6 +403,21 @@ export async function startFit(t: string, photo: Uint8Array, contentType: string
     throw new GiftError("CONSENT_REQUIRED", "Consent and the 18+ statement come first. No photo was sent.", 403);
   if (cur.state !== "consented" && cur.state !== "rejected")
     throw new GiftError("ALREADY_FITTING", COPY[cur.mode].busy, 409);
+  return cur;
+}
+
+/** /demo's recorded gift: "Send this selfie" starts the replay. It takes no photo. */
+export async function startReplay(t: string): Promise<Gift> {
+  const cur = await readyToFit(t);
+  const gift = await cas(cur, "fitting", { attempt: cur.attempt + 1, fit_started_at: clock(), reject_code: null, reject_reason: null, pick: null });
+  if (!gift) throw new GiftError("ALREADY_FITTING", COPY[cur.mode].busy, 409);
+  return advance(gift);
+}
+
+/** Recipient sends the selfie. */
+export async function startFit(t: string, photo: Uint8Array, contentType: string, visitor: string) {
+  const cur = await readyToFit(t);
+  const service = serviceOf(cur);
   if (!/^image\/(jpeg|png)$/.test(contentType)) throw new GiftError("UNSUPPORTED_IMAGE", "Use a JPEG or PNG photo.", 400);
   if (photo.byteLength > 4 * 1024 * 1024) throw new GiftError("IMAGE_TOO_LARGE", "Photo is over 4 MB.", 413);
 
@@ -418,7 +455,7 @@ export async function startFit(t: string, photo: Uint8Array, contentType: string
     // until the fittings finish, and every garment reuses it (uploads are free). In mock mode
     // the "service" is our own stand-in, which holds the photo while the gift is fitting.
     if (live) await run("UPDATE gifts SET live_photo_at=COALESCE(live_photo_at,?) WHERE id=?", [clock(), gift.id]);
-    const up = await client({ mode: gift.mode, giftId: gift.id, attempt }).images.upload(photo, {
+    const up = await client({ mode: service, giftId: gift.id, attempt }).images.upload(photo, {
       contentType: contentType as "image/jpeg" | "image/png",
       filename: contentType === "image/png" ? "me.png" : "me.jpg",
     });
@@ -451,7 +488,7 @@ async function submit(g: Gift, f: Fitting, personImageId: string) {
   starting.add(f.id);
   try {
     const garment = garmentById(f.garment_id)!;
-    const garmentId = f.garment_image_id ?? (await garmentImageId(garment, { mode: g.mode, giftId: f.gift_id }));
+    const garmentId = f.garment_image_id ?? (await garmentImageId(garment, { mode: serviceOf(g), giftId: f.gift_id }));
     if (!f.garment_image_id) await run("UPDATE fittings SET garment_image_id=? WHERE id=?", [garmentId, f.id]);
     // The garment upload can be slow, and the gift may have closed meanwhile. The same check runs
     // again before every HTTP attempt (giftClosed in clothsy.ts), so a retry cannot slip past it.
@@ -460,7 +497,7 @@ async function submit(g: Gift, f: Fitting, personImageId: string) {
       return;
     }
     const sent = clock();
-    const job = await client({ mode: g.mode, giftId: f.gift_id }).tryons.create({
+    const job = await client({ mode: serviceOf(g), giftId: f.gift_id }).tryons.create({
       person: { imageId: personImageId },
       garment: { imageId: garmentId },
       title: garment.title,
@@ -527,12 +564,35 @@ export async function advance(g: Gift): Promise<Gift> {
   // Nothing of this gift can be shown any more, so do not keep the photo for it.
   const gone = unavailable(g);
   if (gone) return stopFitting(g, "GARMENT_UNAVAILABLE", gone);
+  if (g.mode === "recorded") return replay(g, now);
   const pieces = await fittingsOf(g);
   // The server went down before the pieces were written: nothing was sent, so the photo is asked for again.
   if (!pieces.length && now - Number(g.fit_started_at) > UPLOAD_LIMIT_MS)
     return (await cas(g, "rejected", { reject_code: "UPLOAD_LOST", reject_reason: UPLOAD_LOST })) ?? byId(g.id);
   const open = pieces.filter((f) => f.state === "fitting");
   await Promise.all(open.map((f) => advanceFitting(g, f, now)));
+  return settle(await byId(g.id));
+}
+
+/**
+ * A recorded gift moves by the clock alone: a piece is ready once its own measured time has passed.
+ * The pieces are written here, not at the start, so a server that stops in between loses nothing.
+ */
+async function replay(g: Gift, now: number): Promise<Gift> {
+  const started = Number(g.fit_started_at);
+  for (const [idx, id] of idsOf(g).entries())
+    await run(
+      `INSERT OR IGNORE INTO fittings(id,gift_id,attempt,idx,garment_id,state,version,idempotency_key,started_at)
+       SELECT ?,id,attempt,?,?,'fitting',0,?,? FROM gifts WHERE id=? AND attempt=? AND state='fitting'`,
+      [`${g.id}-a${g.attempt}-g${idx}`, idx, id, `replay-${g.id}-a${g.attempt}-g${idx}`, started, g.id, g.attempt],
+    );
+  for (const f of await fittingsOf(g)) {
+    const { ms, at, seconds } = recordedPiece(f.garment_id);
+    if (f.state !== "fitting" || now - started < ms) continue;
+    if (!(await fcas(f, "done", { result_alt: COPY.recorded.alt(g.recipient_name, garmentById(f.garment_id)!.title), fit_seconds: seconds }))) continue;
+    // One log row per piece, marked as a replay. It is no request, so it has no status and no key.
+    await run("INSERT INTO request_log(at,mode,gift_id,method,path,attempt,ms,note) VALUES(?,'recorded',?,'REPLAY',?,1,?,?)", [now, g.id, f.garment_id, ms, `recorded ${at}`]);
+  }
   return settle(await byId(g.id));
 }
 
@@ -567,13 +627,13 @@ async function advanceFitting(g: Gift, f: Fitting, now: number) {
 
   const live = g.mode === "live";
   try {
-    const t = await client({ mode: g.mode, giftId: g.id }).tryons.retrieve(f.job_id);
+    const t = await client({ mode: serviceOf(g), giftId: g.id }).tryons.retrieve(f.job_id);
     if (live && (t.status === "success" || t.status === "failed")) await endStart(f.idempotency_key);
     if (t.status === "success" && t.resultUrl) {
       let picture: Buffer;
       try {
         // Live: kept and served byte for byte, with Clothsy's AI label inside. The page carries the caption.
-        const bytes = await resultBytes(t.resultUrl, { mode: g.mode, giftId: g.id });
+        const bytes = await resultBytes(t.resultUrl, { mode: serviceOf(g), giftId: g.id });
         picture = live ? bytes : await burnCaption(bytes);
       } catch (e) {
         // resultUrl gone (404/expired) or unreadable: never leave the fitting stuck.
@@ -651,6 +711,10 @@ async function settle(g: Gift): Promise<Gift> {
 
 export async function resultJpeg(g: Gift, idx: number): Promise<Buffer | null> {
   if (g.state !== "done" || unavailable(g)) return null;
+  if (g.mode === "recorded") {
+    const f = (await fittingsOf(g)).find((x) => x.idx === idx && x.state === "done");
+    return f ? recordedPicture(f.garment_id) : null; // the shipped file, byte for byte
+  }
   const r = await one<{ result_jpeg: ArrayBuffer | null }>(
     "SELECT result_jpeg FROM fittings WHERE gift_id=? AND attempt=? AND idx=? AND state='done'",
     [g.id, g.attempt, idx],
@@ -671,7 +735,7 @@ export async function view(g: Gift, kind: "g" | "r") {
   return {
     mode: g.mode, // the photo wording on screen depends on who really holds the photo
     modeNote: g.mode_note,
-    photoSent: g.mode === "live" ? g.live_photo_at !== null : g.attempt > 0,
+    photoSent: g.mode === "live" ? g.live_photo_at !== null : g.mode === "mock" && g.attempt > 0,
     livePhoto: g.live_photo_at !== null, // a photo of this gift is with Clothsy AI, whatever the mode is now
     liveFailed: off,
     noCredit: fs.length ? noCredit.every(Boolean) : await giftNeverStarted(g.id),

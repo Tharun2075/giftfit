@@ -1,0 +1,34 @@
+{
+  "about": "Real Clothsy AI try-ons, replayed by /demo. Files are byte for byte as Clothsy AI sent them, its AI label inside. ms: measured from the start call to the ready answer.",
+  "person": {
+    "file": "arjun-selfie.jpg",
+    "madeBy": "Z-Image-Turbo (Apache-2.0). Not a real person.",
+    "sha256": "1b3a7d01c1196d1cadb1bbc2757df66baa24ce236573315aafbb3886a7d59504"
+  },
+  "pieces": [
+    {
+      "garment": "white-mandarin-shirt",
+      "file": "white-mandarin-shirt.jpg",
+      "at": "2027-01-01T11:02:30.640Z",
+      "ms": 6541,
+      "seconds": 6.5,
+      "sha256": "3d5c2b20d3daf4f66f40a7e5493af44f4cf82061ee827239d9fbfa26f1c0f33e"
+    },
+    {
+      "garment": "tan-overshirt",
+      "file": "tan-overshirt.jpg",
+      "at": "2027-01-01T11:02:09.992Z",
+      "ms": 6533,
+      "seconds": 6.5,
+      "sha256": "42553c851f69b89ec2c3ff265680f0825c872d6d534536f33b01a89c6fddbe3b"
+    },
+    {
+      "garment": "grey-linen-henley",
+      "file": "grey-linen-henley.jpg",
+      "at": "2027-01-01T11:02:40.276Z",
+      "ms": 16149,
+      "seconds": 16.1,
+      "sha256": "a69e3f4a5241e516209a80719405cb5f5ef3125e5852b95e7a1870be56950fc4"
+    }
+  ]
+}

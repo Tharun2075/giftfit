@@ -1,4 +1,5 @@
 import type { Garment } from "@/lib/garments";
+import type { Mode } from "@/lib/mode-copy";
 export type FittingView = {
   idx: number;
   garment: Garment;
@@ -12,7 +13,7 @@ export type FittingView = {
   noCredit: boolean;
 };
 export type GiftView = {
-  mode: "mock" | "live";
+  mode: Mode;
   /** Why this gift shows samples although the site is live. */
   modeNote: "down" | "used_up" | null;
   photoSent: boolean;

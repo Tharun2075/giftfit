@@ -5,7 +5,7 @@ import { offered } from "@/lib/garments";
 import { COPY, type Mode } from "@/lib/mode-copy";
 import { fetchRetry, WAKING } from "./net";
 
-export function GiverForm({ mode }: { mode: Mode }) {
+export function GiverForm({ mode }: { mode: Exclude<Mode, "recorded"> }) {
   const router = useRouter();
   const [picked, setPicked] = useState<string[]>([]);
   const toggle = (id: string) =>
