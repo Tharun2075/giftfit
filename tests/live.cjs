@@ -693,10 +693,10 @@ async function recordedDemo(id, app, width, { motion = "reduce" } = {}) {
   await arjun.locator(tid("measured")).nth(1).waitFor({ timeout: 15000 });
   const two = Date.now() - t0, lines = await arjun.locator(tid("measured")).allInnerTexts();
   await snap("4-wait", arjun.locator(tid("fitlist")));
-  check(`${id} ${width} px: shirt and overshirt are ready after their own 6.5 s, the henley is not yet`, two >= 6000 && two < 11000 && lines.length === 2 && lines.every((l) => l === "Recorded on 1 January 2027: 6.5 s"), `${two} ms, ${lines}`);
+  check(`${id} ${width} px: overshirt (6.4 s) and shirt (9.2 s) are ready after their own time, the henley is not yet`, two >= 8700 && two < 12000 && JSON.stringify(lines) === JSON.stringify([9.2, 6.4].map((s) => `Recorded on 1 January 2027: ${s} s`)), `${two} ms, ${lines}`);
   await arjun.locator(tid("result")).nth(2).waitFor({ timeout: 20000 });
   const three = Date.now() - t0;
-  check(`${id} ${width} px: all three try-ons are on Arjun's phone within 20 s of sending, and not before 16 s`, three >= 15500 && three <= 20000, `${three} ms`);
+  check(`${id} ${width} px: all three try-ons are on Arjun's phone within 16 s of sending, and not before 12 s`, three >= 11500 && three <= 16000, `${three} ms`);
   await snap("5-results", arjun.locator(tid("result")).first());
   await tab("Maya");
   await maya.locator(tid("result")).nth(2).waitFor({ timeout: 15000 });
@@ -827,7 +827,7 @@ Object.assign(T, {
     await Promise.all([one, two].map((p) => p.waitForSelector(tid("send-selfie"))));
     await Promise.all([one, two].map((p) => p.click(tid("send-selfie"))));
     await Promise.all([one, two].map((p) => p.waitForSelector(tid("progress"))));
-    await one.waitForSelector(tid("measured"), { timeout: 15000 });
+    await one.locator(tid("measured")).nth(1).waitFor({ timeout: 15000 });
     await one.reload();
     await one.waitForSelector(tid("progress"));
     const kept = await one.locator(tid("measured")).count();

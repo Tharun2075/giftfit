@@ -8,7 +8,7 @@
 
 **Today the hosted demo runs in sample mode.** The code calls Clothsy AI through the official `clothsy-ai` SDK, and a normal gift has one of two modes. In sample mode a stand-in inside Giftfit's own server answers, and every picture is captioned "Sample picture, not a real try-on". In live mode Clothsy AI makes the pictures. The mode belongs to each gift, so one gift never mixes live and sample pictures. When live try-ons are used up or not available, new gifts are sample gifts and the page says why. Only `/demo` can make a recorded gift: a normal gift never becomes one, and a failed live gift never falls back to it. On `/demo`, "Use my own photo instead" makes a normal gift.
 
-**The recording:** the three files in `public/recorded/` are byte for byte what Clothsy AI sent, with its AI label inside. They come from two test runs on the same selfie within one minute, not from one gift session. `recorded.json` lists each file with its garment, run time and measured seconds (6.5, 6.5 and 16.1). Deleting a demo gift removes the gift. The recorded pictures are part of the app and stay.
+**The recording:** the three files in `public/recorded/` are byte for byte what Clothsy AI sent, with its AI label inside. They come from one gift that we played through Giftfit in live mode on 1 January 2027: one selfie, these three pieces. `recorded.json` lists each file with its garment, start time and seconds from sending the selfie to the ready answer (9.2, 6.4 and 12). This gift is not one of the 18 try-ons measured below. Deleting a demo gift removes the gift. The recorded pictures are part of the app and stay.
 
 **Measured on the real Clothsy API, 1 January 2027:** 18 try-ons, made from 3 AI-generated photos (a man's selfie, a man full length, a woman to the hips) and 6 garments.
 
@@ -244,7 +244,7 @@ T21 to T29, R1 to R11, D1 to D3 and Q1 to Q6 run the live mode against `tests/fa
 | Q5 | A recorded gift can be declined, deleted and expires. A reload, a second tab and a server restart in the middle of the wait lose nothing. | PASS |
 | Q6 | The whole recorded demo works with the keyboard alone, and nothing moves under reduced motion. | PASS |
 
-196/196 checks pass, twice in a row. R7 to R11 came from two independent reviews that broke earlier versions; on those versions they fail. To see that the tests notice a fault, we broke three rules on purpose, each in its own copy: the unchanged result file, the reserve, and the check of which consent text was read. T21, then R1, R2, R4 and R5, then T23 failed, as they should.
+196/196 checks pass, twice in a row. R7 to R11 came from two independent reviews that broke earlier versions; on those versions they fail. To see that the tests notice a fault, we broke three rules on purpose, each in its own copy: the unchanged result file, the reserve, and the check of which consent text was read. T21, then R1, R2, R4 and R5, then T23 failed, as they should. For the recorded demo we put seven faults into one copy: Q1, Q2, Q3, Q5 and Q6 failed.
 
 ## Limits
 

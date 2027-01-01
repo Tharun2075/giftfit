@@ -1,5 +1,5 @@
 {
-  "about": "Real Clothsy AI try-ons, replayed by /demo. Files are byte for byte as Clothsy AI sent them, its AI label inside. ms: measured from the start call to the ready answer.",
+  "about": "One real gift, replayed by /demo: Maya's three pieces for Arjun, sent to Clothsy AI from one selfie through Giftfit in live mode. Files are byte for byte as Clothsy AI sent them, its AI label inside. ms: measured by Giftfit from sending the selfie to the ready answer.",
   "person": {
     "file": "arjun-selfie.jpg",
     "madeBy": "Z-Image-Turbo (Apache-2.0). Not a real person.",
@@ -9,26 +9,26 @@
     {
       "garment": "white-mandarin-shirt",
       "file": "white-mandarin-shirt.jpg",
-      "at": "2027-01-01T11:02:30.640Z",
-      "ms": 6541,
-      "seconds": 6.5,
-      "sha256": "3d5c2b20d3daf4f66f40a7e5493af44f4cf82061ee827239d9fbfa26f1c0f33e"
+      "at": "2027-01-01T12:24:47.216Z",
+      "ms": 9183,
+      "seconds": 9.2,
+      "sha256": "d58c3e92b7588f1e016482ba88ff215f14f7c7070cb2fee5fbd5f3b26b87d34a"
     },
     {
       "garment": "tan-overshirt",
       "file": "tan-overshirt.jpg",
-      "at": "2027-01-01T11:02:09.992Z",
-      "ms": 6533,
-      "seconds": 6.5,
-      "sha256": "42553c851f69b89ec2c3ff265680f0825c872d6d534536f33b01a89c6fddbe3b"
+      "at": "2027-01-01T12:24:47.216Z",
+      "ms": 6391,
+      "seconds": 6.4,
+      "sha256": "a461483bff9ab9d8edc8cc3823e7f5e49af145ade9abbaefcc645045a84b5945"
     },
     {
       "garment": "grey-linen-henley",
       "file": "grey-linen-henley.jpg",
-      "at": "2027-01-01T11:02:40.276Z",
-      "ms": 16149,
-      "seconds": 16.1,
-      "sha256": "a69e3f4a5241e516209a80719405cb5f5ef3125e5852b95e7a1870be56950fc4"
+      "at": "2027-01-01T12:24:47.216Z",
+      "ms": 12038,
+      "seconds": 12,
+      "sha256": "7b949d2ceb79e1afffd26e8bc44487a3e735b68b129b882103240dd49deba96f"
     }
   ]
 }
