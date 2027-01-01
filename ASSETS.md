@@ -14,6 +14,8 @@
 | App icon | app/icon.svg | .../giftfit/logo/logo-tile.svg | Ours | Favicon |
 | Colour tokens | app/tokens.css | Verbatim copy of .../giftfit/generated/tokens.css (BRAND.lock v0) | Ours | brand-check PASS |
 | Fonts: Instrument Serif, Geist, Geist Mono | next/font/google (self-hosted at build) | Google Fonts | SIL OFL 1.1 | |
+| Recorded try-ons (3) | public/recorded/white-mandarin-shirt.jpg, tan-overshirt.jpg, grey-linen-henley.jpg | Made by Clothsy AI through its API on 1 January 2027 from the selfie below and our garment photos; run times in public/recorded/recorded.json | Our results from the Clothsy AI API | Byte for byte as received, Clothsy's AI label inside. Shown by /demo as a recording |
+| Arjun's selfie | public/recorded/arjun-selfie.jpg | Made with Z-Image-Turbo on our own computer, 1 January 2027 | Model: Apache-2.0 | AI-generated, not a real person |
 | Test persons | generated at test time (drawn shapes, not a person) | tests/e2e.cjs makeFixture() and drawPerson() | n/a | Seen only in docs/ and in test-results/ (gitignored) |
 
 No photos of real people are in the repo.
