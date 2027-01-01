@@ -891,7 +891,7 @@ async function scopedLog(req, tok) {
       said.push({ where: `${url} notice`, ok: !!box && box.y + box.height < 844 && says.test(text), s: box ? `ends at ${Math.round(box.y + box.height)} px` : "missing" });
       if (url === "/demo") {
         await p.click('[data-testid="demo-own"]');
-        await p.waitForSelector("iframe");
+        await p.waitForSelector("iframe", { state: "attached" });
         said.push({ where: "/demo, own photo: notice", ok: /samples made by our stand-in/.test(await n.innerText()), s: "" });
         await p.evaluate(() => (document.querySelector('meta[name="description"]').content = "")); // it describes the recorded gift
       }
@@ -934,7 +934,7 @@ async function scopedLog(req, tok) {
     await p.goto(URL + "/"); await read(p, "/");
     await p.goto(`${URL}/demo`); // the sample gift is behind "Use my own photo instead"; the page before it is about the recorded gift
     await p.click('[data-testid="demo-own"]');
-    await p.waitForSelector("iframe");
+    await p.waitForSelector("iframe", { state: "attached" });
     await p.evaluate(() => (document.querySelector('meta[name="description"]').content = ""));
     await read(p, "/demo");
     const one = await newGift(req, "Arjun", ["printed-tunic"]);
