@@ -13,13 +13,27 @@ import type { Garment } from "./garments";
 // The key is read from process.env on the server only and never logged.
 
 export type Mode = "mock" | "live";
+/** What the SERVER is set to. Anything about a gift uses the gift's own mode (gifts.mode) instead. */
 export function mode(): Mode {
   return process.env.CLOTHSY_MODE === "live" ? "live" : "mock";
 }
 
 // garment: this upload is one of our product pictures, not a person's photo.
 // attempt: the gift's attempt this selfie belongs to.
-type Ctx = { giftId?: string; garment?: boolean; attempt?: number };
+// mode: the gift's mode. It decides which service is called, and it is what the log row says.
+type Ctx = { mode: Mode; giftId?: string; garment?: boolean; attempt?: number; timeoutMs?: number; maxRetries?: number };
+
+// Clothsy accepts 12 starts a minute per account. Every POST /tryons, the SDK's own retries included,
+// takes a place first. The window is a little over a minute, because we count when a request leaves
+// and Clothsy when it arrives.
+const START_WINDOW_MS = 62_000;
+async function startPlace(): Promise<boolean> {
+  const now = Date.now();
+  const v = (process.env.LIVE_STARTS_PER_MINUTE ?? "").trim();
+  const limit = /^[1-9]\d*$/.test(v) ? Number(v) : 12;
+  const r = await run("INSERT INTO live_posts(at) SELECT ? WHERE (SELECT COUNT(*) FROM live_posts WHERE at>?) < ?", [now, now - START_WINDOW_MS, limit]);
+  return r.rowsAffected === 1;
+}
 
 /** May this piece's try-on be started now? Only while its gift and the piece are still open. */
 export async function mayStart(idempotencyKey: string): Promise<boolean> {
@@ -69,6 +83,8 @@ function loggingFetch(ctx: Ctx, base: typeof fetch, logPath?: string): typeof fe
     const attempt = Number(prior?.n ?? 0) + 1;
     // Not sent, so not logged. 409 is a status the SDK does not retry.
     if (await giftClosed(ctx, method, p, key)) return Response.json({ error: "This gift is closed.", code: "GIFT_CLOSED" }, { status: 409 });
+    if (ctx.mode === "live" && method === "POST" && p === "/tryons" && !(await startPlace()))
+      return Response.json({ error: "Waiting for a free place.", code: "WAITING_TURN" }, { status: 409 });
     const t0 = Date.now();
     let res: Response;
     try {
@@ -76,7 +92,7 @@ function loggingFetch(ctx: Ctx, base: typeof fetch, logPath?: string): typeof fe
     } catch (e) {
       await run(
         "INSERT INTO request_log(at,mode,gift_id,method,path,idempotency_key,attempt,status,code,ms,consent,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-        [t0, mode(), ctx.giftId ?? null, method, p, key, attempt, null, "NETWORK_ERROR", Date.now() - t0, consent, scrubUrls(String(e)).slice(0, 200)],
+        [t0, ctx.mode, ctx.giftId ?? null, method, p, key, attempt, null, "NETWORK_ERROR", Date.now() - t0, consent, scrubUrls(String(e)).slice(0, 200)],
       );
       throw e;
     }
@@ -93,26 +109,26 @@ function loggingFetch(ctx: Ctx, base: typeof fetch, logPath?: string): typeof fe
     const ra = res.headers.get("retry-after");
     await run(
       "INSERT INTO request_log(at,mode,gift_id,method,path,idempotency_key,attempt,status,code,ms,consent,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-      [t0, mode(), ctx.giftId ?? null, method, p, key, attempt, res.status, code, Date.now() - t0, consent, ra ? `${note ?? ""} retry-after=${ra}s`.trim() : note],
+      [t0, ctx.mode, ctx.giftId ?? null, method, p, key, attempt, res.status, code, Date.now() - t0, consent, ra ? `${note ?? ""} retry-after=${ra}s`.trim() : note],
     );
     return res;
   }) as typeof fetch;
 }
 
-export function client(ctx: Ctx = {}): Clothsy {
-  const m = mode();
+export function client(ctx: Ctx): Clothsy {
+  const m = ctx.mode;
   return new Clothsy({
     apiKey: m === "live" ? process.env.CLOTHSY_API_KEY : "mock_key_not_a_secret",
     baseUrl: process.env.CLOTHSY_BASE_URL || undefined,
-    maxRetries: 2,
-    timeoutMs: 30_000,
+    maxRetries: ctx.maxRetries ?? 2,
+    timeoutMs: ctx.timeoutMs ?? 30_000,
     fetch: loggingFetch(ctx, m === "live" ? (globalThis.fetch.bind(globalThis) as typeof fetch) : (((i, n) => mockFetch(i, n, ctx)) as typeof fetch)),
   });
 }
 
 /** Garment images are uploaded once (free) and their img_ id reused for 23 h. */
 export async function garmentImageId(g: Garment, ctx: Ctx): Promise<string> {
-  const m = mode();
+  const m = ctx.mode;
   const hit = await one<{ image_id: string; expires_at: number }>(
     "SELECT image_id, expires_at FROM garment_uploads WHERE garment_id=? AND mode=?",
     [g.id, m],
@@ -128,18 +144,39 @@ export async function garmentImageId(g: Garment, ctx: Ctx): Promise<string> {
   return up.id;
 }
 
+// Far above any real result (a selfie is at most a few MB), far below what would hurt the server.
+const MAX_RESULT_BYTES = 20 * 1024 * 1024;
+
+/** What the bytes themselves say they are; the header is only a claim. */
+export function imageType(b: Uint8Array): { type: string; ext: string } | null {
+  const ascii = (from: number, to: number) => String.fromCharCode(...b.subarray(from, to));
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { type: "image/jpeg", ext: "jpg" };
+  if (b[0] === 0x89 && ascii(1, 8) === "PNG\r\n\x1a\n") return { type: "image/png", ext: "png" };
+  if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return { type: "image/webp", ext: "webp" };
+  return null;
+}
+
 /**
  * Load the finished image from resultUrl (public, no key needed, valid 24 h).
  * ONE path in both modes: the same logged fetch, so the download shows in /log and
  * the mock's fault "RESULT_404" exercises exactly the code that runs live.
+ * The bytes are returned exactly as they came: Clothsy's AI label is inside them.
  */
-export async function resultBytes(resultUrl: string, ctx: Ctx = {}): Promise<Buffer> {
-  const base = mode() === "live" ? (globalThis.fetch.bind(globalThis) as typeof fetch) : (mockFetch as typeof fetch);
-  const r = await loggingFetch(ctx, base, "/result-download")(resultUrl, { method: "GET", redirect: "follow" });
+export async function resultBytes(resultUrl: string, ctx: Ctx): Promise<Buffer> {
+  const base = ctx.mode === "live" ? (globalThis.fetch.bind(globalThis) as typeof fetch) : (mockFetch as typeof fetch);
+  const r = await loggingFetch(ctx, base, "/result-download")(resultUrl, { method: "GET", redirect: "follow", signal: AbortSignal.timeout(30_000) });
   if (!r.ok) throw new Error(`result download failed: HTTP ${r.status}`);
-  const ct = r.headers.get("content-type") || "";
-  if (!/^image\/(jpeg|png|webp)/.test(ct)) throw new Error(`result download failed: content-type ${ct || "missing"}`);
-  return Buffer.from(await r.arrayBuffer());
+  if (Number(r.headers.get("content-length") ?? 0) > MAX_RESULT_BYTES) throw new Error("result download failed: too large");
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of (r.body ?? []) as AsyncIterable<Uint8Array>) {
+    size += chunk.length;
+    if (size > MAX_RESULT_BYTES) throw new Error("result download failed: too large"); // leaving the loop cancels the rest
+    parts.push(chunk);
+  }
+  const bytes = Buffer.concat(parts);
+  if (!imageType(bytes)) throw new Error("result download failed: not a JPEG, PNG or WebP picture");
+  return bytes;
 }
 
 export function errCode(e: unknown): { code: string; message: string; status?: number } {

@@ -30,7 +30,9 @@ const SCHEMA = [
     needs_review TEXT,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL
+    expires_at INTEGER NOT NULL,
+    mode TEXT NOT NULL DEFAULT 'mock',
+    mode_note TEXT
   )`,
   // One fitting = one Clothsy try-on (one garment, one Idempotency-Key, at most one credit).
   `CREATE TABLE IF NOT EXISTS fittings (
@@ -51,6 +53,8 @@ const SCHEMA = [
     result_alt TEXT,
     fit_seconds REAL,
     needs_review TEXT,
+    waiting INTEGER NOT NULL DEFAULT 0,
+    garment_image_id TEXT,
     UNIQUE (gift_id, attempt, idx)
   )`,
   `CREATE TABLE IF NOT EXISTS request_log (
@@ -75,7 +79,13 @@ const SCHEMA = [
     expires_at INTEGER NOT NULL,
     PRIMARY KEY (garment_id, mode)
   )`,
-  // Mock Clothsy side (only filled when CLOTHSY_MODE=mock). It plays the vendor's storage,
+  // Live mode only. live_starts: one row per live try-on we set out to start (for the daily and the
+  // per-visitor limit; visitor is a keyed hash, dropped after 24 h). live_posts: when each POST
+  // /tryons left, for the 12-a-minute rule. live_state: credits last read, and "live is off".
+  `CREATE TABLE IF NOT EXISTS live_starts (key TEXT PRIMARY KEY, at INTEGER NOT NULL, visitor TEXT)`,
+  `CREATE TABLE IF NOT EXISTS live_posts (at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS live_state (k TEXT PRIMARY KEY, v TEXT, at INTEGER NOT NULL)`,
+  // Mock Clothsy side (only filled by gifts in mock mode). It plays the vendor's storage,
   // but it is our database, so in mock mode a real selfie is held here for a short time.
   // `bytes` comes last so the sweep can read the other columns without loading photos.
   `CREATE TABLE IF NOT EXISTS mock_uploads (
@@ -127,6 +137,33 @@ function getClient(): Client {
   return shared.giftfitDb;
 }
 
+/**
+ * Databases made before 2027-01-01 have no mode per gift. A gift that has talked to a service keeps
+ * the mode of that talk. One that was agreed to but never fitted does not say which text was read,
+ * so it is asked again. One batch: it happens whole or not at all.
+ */
+async function addGiftMode(c: Client) {
+  const has = async (t: string, col: string) => (await c.execute(`SELECT 1 FROM pragma_table_info('${t}') WHERE name='${col}'`)).rows.length > 0;
+  if (!(await has("gifts", "mode"))) {
+    await c.batch(
+      [
+        "ALTER TABLE gifts ADD COLUMN mode TEXT NOT NULL DEFAULT 'mock'",
+        "ALTER TABLE gifts ADD COLUMN mode_note TEXT",
+        "UPDATE gifts SET mode=COALESCE((SELECT mode FROM request_log r WHERE r.gift_id=gifts.id ORDER BY seq DESC LIMIT 1),'mock')",
+        `UPDATE gifts SET state='created', version=version+1, consent_at=NULL, consent_adult=NULL, consent_device=NULL
+         WHERE state='consented' AND NOT EXISTS (SELECT 1 FROM request_log r WHERE r.gift_id=gifts.id)`,
+      ],
+      "write",
+    );
+  }
+  if (!(await has("fittings", "waiting"))) {
+    await c.batch(
+      ["ALTER TABLE fittings ADD COLUMN waiting INTEGER NOT NULL DEFAULT 0", "ALTER TABLE fittings ADD COLUMN garment_image_id TEXT"],
+      "write",
+    );
+  }
+}
+
 async function prepare(c: Client) {
   if (isFile()) {
     // Deleted photos must leave the file too. secure_delete zeroes freed pages, and the
@@ -135,6 +172,7 @@ async function prepare(c: Client) {
     await c.execute("PRAGMA secure_delete=ON");
   }
   for (const s of SCHEMA) await c.execute(s);
+  await addGiftMode(c);
   // Until 2026-12-22 the mock kept every upload, selfies included, in mock_images. Purge it.
   // Garment pictures are ours and simply upload again.
   const old = await c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mock_images'");
