@@ -240,10 +240,17 @@ async function scopedLog(req, tok) {
     await p.screenshot({ path: `${OUT}/t2b-retake.png`, fullPage: true });
     const screen = () => p.locator('[data-testid="recipient"]').innerText();
     const inMock = await screen();
-    await p.route("**/api/gifts/r/*", async (route) => { const res = await route.fetch(); await route.fulfill({ response: res, json: { ...(await res.json()), mode: "live" } }); });
+    // Live, twice: the service proved that nothing was started (noCredit), and it did not.
+    let noCredit = true;
+    await p.route("**/api/gifts/r/*", async (route) => { const res = await route.fetch(); await route.fulfill({ response: res, json: { ...(await res.json()), mode: "live", noCredit } }); });
     await p.reload();
     await p.waitForSelector('[data-testid="recipient"][data-state="rejected"]');
     const inLive = await screen();
+    noCredit = false;
+    await p.reload();
+    await p.waitForSelector('[data-testid="recipient"][data-state="rejected"]');
+    const notProven = await screen();
+    check("T2b live without proof says nothing about a credit", /try another photo/i.test(notProven) && !/credit/i.test(notProven));
     await p.unroute("**/api/gifts/r/*");
     await p.reload();
     await p.waitForSelector('[data-testid="recipient"][data-state="rejected"]');
