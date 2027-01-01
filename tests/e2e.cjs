@@ -1018,8 +1018,9 @@ async function scopedLog(req, tok) {
 
   // ---------- T12 a second server: old leftovers purged at start, live wording, key not exposed ----------
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "giftfit-t12-"));
-  let srv;
+  let srv, shop; // shop: a fake Clothsy, because live words are shown only while the credits can be read
   try {
+    shop = await require(path.join(__dirname, "fake-clothsy.cjs")).startFake();
     const file = path.join(tmp, "old.db");
     const old = createClient({ url: `file:${file}` });
     await old.execute("PRAGMA journal_mode=WAL");
@@ -1032,7 +1033,7 @@ async function scopedLog(req, tok) {
     const KEY = "clothsy_live_SENTINEL_T12";
     srv = spawn(process.execPath, [path.join(__dirname, "../node_modules/next/dist/bin/next"), "start", "-H", "127.0.0.1", "-p", String(port)], {
       cwd: path.join(__dirname, ".."), stdio: "ignore",
-      env: { ...process.env, CLOTHSY_MODE: "live", CLOTHSY_API_KEY: KEY, CLOTHSY_BASE_URL: "http://127.0.0.1:9", DATABASE_URL: `file:${file}`, DATABASE_AUTH_TOKEN: "", GIFTFIT_TEST_HOOKS: "0" },
+      env: { ...process.env, CLOTHSY_MODE: "live", CLOTHSY_API_KEY: KEY, CLOTHSY_BASE_URL: shop.base, LIVE_RESERVE: "0", DATABASE_URL: `file:${file}`, DATABASE_AUTH_TOKEN: "", GIFTFIT_TEST_HOOKS: "0" },
     });
     const B = `http://127.0.0.1:${port}`;
     for (let i = 0; i < 60; i++) { if (await req.get(B + "/").then((r) => r.ok(), () => false)) break; await sleep(500); }
@@ -1049,13 +1050,23 @@ async function scopedLog(req, tok) {
     await p.goto(B + made.recipientPath);
     const live = await p.locator('[data-testid="retention"]').innerText();
     const foot = [];
+    // A gift page's footer follows its own gift, which the browser learns: read that page as shown. The others as served.
+    const html = async (u) => {
+      if (!u.includes("/r/")) return (await req.get(u)).text();
+      const q = await phoneCtx.newPage();
+      await q.goto(u);
+      await q.waitForFunction(() => document.querySelector('[data-testid="footer-mode"]')?.textContent.trim(), null, { timeout: 15000 });
+      const h = await q.evaluate(() => document.head.querySelector('meta[name="description"]').content + " " + document.body.innerText);
+      await q.close();
+      return h;
+    };
     for (const u of [B + made.recipientPath, B + "/", B + "/demo", B + "/log"]) {
-      const h = await (await req.get(u)).text();
+      const h = await html(u);
       foot.push(/Try-on by Clothsy AI\. Every result is AI-generated/.test(h) && !/Sample mode/.test(h));
     }
     const footMock = [];
     for (const u of ["/", "/demo", "/log", `/r/${globalThis.t1.recipientTok}`]) {
-      const h = await (await req.get(URL + u)).text();
+      const h = await html(URL + u);
       footMock.push(/made by our stand-in, not by Clothsy AI/.test(h) && !/Try-on by Clothsy AI|AI try-on by|Every result is AI-generated/.test(h));
     }
     check("T12 footer, page description and log text follow the mode on every page (same build, both modes)", foot.length === 4 && foot.every(Boolean) && footMock.length === 4 && footMock.every(Boolean), `live=${foot} mock=${footMock}`);
@@ -1107,7 +1118,7 @@ async function scopedLog(req, tok) {
     const ends = [], giverEnds = [];
     for (const [state, code] of [["declined", null], ["expired", "ERASED"], ["expired", null]]) {
       const c = createClient({ url: `file:${file}`, timeout: 5000 });
-      await c.execute({ sql: "UPDATE gifts SET state=?, reject_code=?, attempt=1, version=version+1 WHERE recipient_token=?", args: [state, code, made.recipientPath.split("/").pop()] });
+      await c.execute({ sql: "UPDATE gifts SET state=?, reject_code=?, attempt=1, live_photo_at=1, version=version+1 WHERE recipient_token=?", args: [state, code, made.recipientPath.split("/").pop()] });
       c.close();
       await p.goto(B + made.recipientPath);
       ends.push(await p.locator(`[data-testid="${state}"]`).innerText());
@@ -1134,7 +1145,7 @@ async function scopedLog(req, tok) {
     await dr.goto(B + made2.recipientPath);
     buttons.push((await dr.locator('[data-testid="erase"]').innerText()).trim());
     const rc = createClient({ url: `file:${file}`, timeout: 5000 });
-    await rc.execute({ sql: `UPDATE gifts SET shortlist='["no-longer-sold"]' WHERE recipient_token=?`, args: [made2.recipientPath.split("/").pop()] });
+    await rc.execute({ sql: `UPDATE gifts SET shortlist='["no-longer-sold"]', live_photo_at=1 WHERE recipient_token=?`, args: [made2.recipientPath.split("/").pop()] });
     rc.close();
     await dr.goto(B + made2.recipientPath);
     const goneText = await dr.locator('[data-testid="unavailable"]').innerText();
@@ -1147,12 +1158,13 @@ async function scopedLog(req, tok) {
     await p.waitForTimeout(500);
     const all = (await Promise.all(served)).join("\n") + (await p.content());
     await p.close();
-    check("T12 live mode: before consent the page says Clothsy AI keeps photo and results 90 days and trains its AI on them, unused uploads 35 days, Giftfit's copy 24 hours; no demo wording", /goes only to the try-on service \(Clothsy AI\)/.test(live) && /Giftfit does not store it/.test(live) && /Clothsy AI keeps your photo, the product image and the try-on results for 90 days, then deletes them\. In that time it uses them to check quality and to train its AI\. Deleting them does not undo that training\./.test(live) && /If no try-on starts, Clothsy AI deletes the uploaded photo within 35 days\./.test(live) && /Giftfit keeps the results for 24 hours/.test(live) && before && /an AI makes a try-on preview/.test(card) && !/Sample mode|10 minutes|not a real AI/.test(card));
+    check("T12 live mode: before consent the page says Clothsy AI keeps photo and results 90 days and trains its AI on them, unused uploads 2 days, Giftfit's copy 24 hours; no demo wording", /goes only to the try-on service \(Clothsy AI\)/.test(live) && /Giftfit does not store it/.test(live) && /Clothsy AI keeps your photo, the product image and the try-on results for 90 days, then deletes them\. This also covers a try-on that fails or is refused\. In that time it uses them to check quality and to train its AI\. Deleting them does not undo that training\./.test(live) && /If no try-on starts, Clothsy AI deletes the uploaded photo within 2 days\./.test(live) && /Giftfit keeps the results for 24 hours/.test(live) && before && /an AI makes a try-on preview/.test(card) && !/Sample mode|10 minutes|not a real AI/.test(card));
     check("T12 live mode: the key is not in anything sent to the page", all.length > 1000 && !all.includes("SENTINEL") && !all.includes("CLOTHSY_API_KEY"), `${all.length} chars searched`);
   } catch (e) {
     check("T12", false, String(e).slice(0, 300));
   } finally {
     if (srv) { srv.kill(); await new Promise((r) => (srv.exitCode !== null || srv.signalCode ? r() : srv.once("exit", r))); }
+    if (shop) await shop.close();
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 
@@ -1167,6 +1179,7 @@ async function scopedLog(req, tok) {
       const parts = [];
       q.on("data", (d) => parts.push(d));
       q.on("end", async () => {
+        if (q.url.endsWith("/account")) { s.writeHead(200, { "Content-Type": "application/json" }); return s.end('{"credits":500,"scope":"key"}'); }
         const kind = q.method === "GET" ? "get" : q.url.endsWith("/tryons") ? "job" : Buffer.concat(parts).includes('filename="me.jpg"') ? "selfie" : "garment";
         vendor.calls.push({ kind, key: q.headers["idempotency-key"] });
         const json = (status, body, h = {}) => { s.writeHead(status, { "Content-Type": "application/json", ...h }); s.end(JSON.stringify(body)); };
@@ -1184,7 +1197,7 @@ async function scopedLog(req, tok) {
     const file = path.join(tmp16, "live.db");
     srv16 = spawn(process.execPath, [path.join(__dirname, "../node_modules/next/dist/bin/next"), "start", "-H", "127.0.0.1", "-p", String(port)], {
       cwd: path.join(__dirname, ".."), stdio: "ignore",
-      env: { ...process.env, CLOTHSY_MODE: "live", CLOTHSY_API_KEY: "clothsy_live_SENTINEL_T16", CLOTHSY_BASE_URL: `http://127.0.0.1:${fake.address().port}/api/v1`, DATABASE_URL: `file:${file}`, DATABASE_AUTH_TOKEN: "", GIFTFIT_TEST_HOOKS: "0" },
+      env: { ...process.env, CLOTHSY_MODE: "live", CLOTHSY_API_KEY: "clothsy_live_SENTINEL_T16", CLOTHSY_BASE_URL: `http://127.0.0.1:${fake.address().port}/api/v1`, LIVE_RESERVE: "0", LIVE_DAILY_TRYONS: "500", LIVE_PER_VISITOR_TRYONS: "500", LIVE_STARTS_PER_MINUTE: "500", DATABASE_URL: `file:${file}`, DATABASE_AUTH_TOKEN: "", GIFTFIT_TEST_HOOKS: "0" },
     });
     const B = `http://127.0.0.1:${port}`;
     for (let i = 0; i < 60; i++) { if (await req.get(B + "/").then((r) => r.ok(), () => false)) break; await sleep(500); }
@@ -1198,7 +1211,7 @@ async function scopedLog(req, tok) {
       Object.assign(vendor, { calls: [], hold, refuse, refusals, waiting: [] });
       const made = await (await req.post(`${B}/api/gifts`, { data: { garmentIds: SHORT, recipientName: "Lata", giverName: "Maya" } })).json();
       const tok = made.recipientPath.split("/").pop();
-      await post(tok, "consent", { data: { consent: true, adult: true } });
+      await post(tok, "consent", { data: { consent: true, adult: true, mode: "live" } });
       const id = (await sql("SELECT id FROM gifts WHERE recipient_token=?", [tok]))[0].id;
       if (!crashed) return { tok, id, busy: post(tok, "fit", { multipart: { photo: { name: "me.jpg", mimeType: "image/jpeg", buffer: marked } } }) };
       const at = Date.now() - 20000; // past the 15 s after which a status read resumes it
