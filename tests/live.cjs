@@ -1,0 +1,539 @@
+// Giftfit live-mode tests T21 to T29 and R1 to R6, plus D1 to D3 (/demo played by hand on both phones).
+// Every live server here talks to tests/fake-clothsy.cjs on 127.0.0.1. The real Clothsy AI is never called and no key is needed.
+// Run after `npm run build`:  node tests/live.cjs [T21 R4 ...]
+//   CDP_URL=http://127.0.0.1:<port>  attach to a running Chrome instead of starting one
+//   PHOTO=<file.jpg>                 the selfie for D1 to D3 (default: a drawn person)
+//   OUT=test-results/live            where pictures of the screens and results.json go
+// Each test has its own fake, servers, databases and ports. At most 4 run at a time.
+const { chromium } = require("playwright");
+const { createClient } = require("@libsql/client");
+const { spawn } = require("child_process");
+const crypto = require("crypto");
+const fs = require("fs"), net = require("net"), os = require("os"), path = require("path");
+const sharp = require("sharp");
+const { startFake } = require("./fake-clothsy.cjs");
+
+const APP = path.resolve(__dirname, "..");
+const OUT = path.resolve(process.env.OUT || path.join(APP, "test-results/live"));
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "giftfit-live-"));
+const SHORT = ["white-mandarin-shirt", "tan-overshirt", "grey-linen-henley"];
+const WRAP = "burgundy-wrap-top";
+const LABEL = "compositeWithTrainedAlgorithmicMedia"; // inside Clothsy's AI label
+const ADDRESS = "203.0.113.7"; // a documentation address: nobody's
+const SEC = 1000, DAY = 864e5;
+const USED_UP = "Today's live try-ons are used up, so these are sample pictures.";
+const DOWN = "The live try-on service is not available right now, so these are sample pictures.";
+const SAMPLE = "Sample picture, not a real try-on";
+const LIVE_CAPTION = "AI try-on - fit, colour and drape may differ";
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
+const utcDate = (t) => new Date(t).toISOString().slice(0, 10);
+const noon = (t) => Date.parse(`${utcDate(t)}T12:00:00Z`); // the app's clock starts here, so no test runs over midnight
+const freePort = () => new Promise((r) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
+
+const results = [];
+function check(name, ok, detail = "") {
+  results.push({ name, ok: !!ok, detail: String(detail) });
+  console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail !== "" ? " :: " + detail : ""}`);
+}
+
+const drawn = (colour) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"><rect width="600" height="800" fill="${colour}"/><circle cx="300" cy="170" r="80" fill="#6B6560"/><rect x="190" y="270" width="220" height="530" fill="#6B6560"/></svg>`)).jpeg({ quality: 92 }).toBuffer();
+let photo; // the usual selfie
+let browser;
+const children = new Set(); // servers still running, stopped at the end whatever happens
+
+/** One Giftfit server. `at`: the time its clock starts at. */
+async function startApp(fake, env = {}, { at = noon(Date.now()), db = path.join(TMP, `${crypto.randomUUID()}.db`) } = {}) {
+  const port = await freePort(), log = [];
+  let offset = Math.round(at - Date.now());
+  const child = spawn("node", [path.join(APP, "node_modules/next/dist/bin/next"), "start", "-H", "127.0.0.1", "-p", String(port)], {
+    cwd: APP,
+    env: {
+      ...process.env, NEXT_TELEMETRY_DISABLED: "1", CLOTHSY_MODE: "live", CLOTHSY_API_KEY: "fake_key_not_a_secret", CLOTHSY_BASE_URL: fake.base,
+      GIFTFIT_TEST_HOOKS: "1", GIFTFIT_CLOCK_OFFSET_MS: String(offset), DATABASE_URL: `file:${db}`, MOCK_LATENCY_MS: "500", LIVE_VISITOR_HEADER: "x-test-visitor",
+      LIVE_RESERVE: "0", LIVE_RESERVE_UNTIL: "", LIVE_DAILY_TRYONS: "50", LIVE_PER_VISITOR_TRYONS: "500", LIVE_STARTS_PER_MINUTE: "", LIVE_CREDIT_FLOOR: "", LIVE_BUDGET_FROM: "", LIVE_BUDGET_CREDITS: "", ...env,
+    },
+  });
+  children.add(child);
+  for (const s of [child.stdout, child.stderr]) s.on("data", (d) => log.push(String(d)));
+  const url = `http://127.0.0.1:${port}`;
+  for (let i = 0; ; i++) {
+    if (await fetch(url + "/api/log").catch(() => null)) break;
+    if (i > 200) throw new Error(`server did not start: ${log.join("").slice(-300)}`);
+    await sleep(100);
+  }
+  const call = async (method, p, body, visitor = ADDRESS) => {
+    const form = body instanceof FormData;
+    const r = await fetch(url + p, { method, body: form ? body : body && JSON.stringify(body), headers: { "x-test-visitor": visitor, ...(body && !form ? { "content-type": "application/json" } : {}) } });
+    return { status: r.status, ...(await r.json().catch(() => ({}))) };
+  };
+  const app = {
+    url, db, call,
+    get offset() { return offset; },
+    log: () => log.join(""),
+    stop: () => new Promise((r) => { children.delete(child); child.on("exit", r); child.kill(); }),
+    /** Move the app's clock on by this much. */
+    pass: (ms) => call("POST", "/api/test", { op: "clock", offsetMs: (offset += ms) }),
+    gift: async (ids = SHORT, visitor) => {
+      const g = await call("POST", "/api/gifts", { garmentIds: ids, recipientName: "Arjun", giverName: "Maya" }, visitor);
+      return g.status === 201 ? { ...g, g: g.giverPath.slice(3), r: g.recipientPath.slice(3) } : g;
+    },
+    see: (tok, kind = "r", visitor) => call("GET", `/api/gifts/${kind}/${tok}`, null, visitor),
+    yes: (tok, mode, visitor) => call("POST", `/api/gifts/r/${tok}/consent`, { consent: true, adult: true, mode }, visitor),
+    selfie: (tok, visitor, bytes = photo) => { const f = new FormData(); f.append("photo", new Blob([bytes], { type: "image/jpeg" }), "me.jpg"); return call("POST", `/api/gifts/r/${tok}/fit`, f, visitor); },
+    until: async (tok, states, ms = 30000) => { for (const end = Date.now() + ms; ; await sleep(500)) { const v = await app.see(tok); if (states.includes(v.state) || Date.now() > end) return v; } },
+    /** Make a gift, say yes to its own text, send the selfie. */
+    play: async (ids, visitor) => { const g = await app.gift(ids, visitor); await app.yes(g.r, g.mode, visitor); return { ...g, fit: await app.selfie(g.r, visitor) }; },
+    /** play(), then wait for the end. */
+    finish: async (ids, visitor) => { const g = await app.play(ids, visitor); return { ...g, end: await app.until(g.r, ["done", "rejected"]) }; },
+    /** Everything in the database file, as text. */
+    raw: () => ["", "-wal", "-journal"].map((s) => (fs.existsSync(db + s) ? fs.readFileSync(db + s).toString("latin1") : "")).join(""),
+    sql: async (q) => { const c = createClient({ url: `file:${db}` }); try { return (await c.execute(q)).rows; } finally { c.close(); } },
+  };
+  return app;
+}
+
+/** A phone: one page with its own cookies, as wide as a phone. */
+async function phone(app, p, width = 390) {
+  const ctx = await browser.newContext({ viewport: { width, height: 844 }, reducedMotion: "reduce", extraHTTPHeaders: { "x-test-visitor": ADDRESS } });
+  const page = await ctx.newPage();
+  await page.goto(app.url + p, { waitUntil: "domcontentloaded" });
+  return page;
+}
+const words = (page) => page.evaluate(() => document.body.innerText.replace(/\s+/g, " "));
+const tid = (id) => `[data-testid="${id}"]`;
+const upload = (where, bytes = photo) => where.locator(tid("upload")).setInputFiles({ name: "me.jpg", mimeType: "image/jpeg", buffer: bytes });
+/** A picture of the screen at phone and at desktop width; also says whether the page is wider than the screen. */
+async function shots(page, name) {
+  const wide = [];
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))));
+    await page.screenshot({ path: `${OUT}/${name}-${width}.png`, fullPage: true });
+    if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) wide.push(width);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  check(`${name.split("-")[0].toUpperCase()} screen "${name.split("-").slice(1).join(" ")}" fits 390 px and 1280 px`, !wide.length, wide.length ? `wider than the screen at ${wide}` : "");
+}
+/** What is under and behind each result picture on the page. */
+async function pictures(page, n = 3) {
+  await page.waitForFunction((k) => document.querySelectorAll('[data-testid="result-img"]').length === k, n, { timeout: 30000 });
+  return page.evaluate(() => [...document.querySelectorAll('[data-testid="result"]')].map((f) => ({ alt: f.querySelector("img").alt, caption: f.querySelector('[data-testid="caption"]').innerText, shown: f.querySelector('[data-testid="caption"]').getBoundingClientRect().height > 0 })));
+}
+const allSamples = (ps) => ps.length === 3 && ps.every((p) => p.shown && p.caption.startsWith(SAMPLE) && p.alt.startsWith("Sample picture:"));
+const allLive = (ps) => ps.length === 3 && ps.every((p) => p.shown && p.caption.startsWith(LIVE_CAPTION) && p.alt.startsWith("AI-generated try-on preview"));
+const at = (day, time = "12:00") => Date.parse(`${day}T${time}:00Z`);
+
+const T = {
+  async T21() {
+    const fake = await startFake(), app = await startApp(fake);
+    const g = await app.gift(), page = await phone(app, g.recipientPath);
+    await page.waitForSelector(tid("retention"));
+    await shots(page, "t21-live-consent");
+    await page.click(tid("consent"));
+    await page.waitForSelector(tid("upload"), { state: "attached" });
+    await upload(page);
+    const ps = await pictures(page);
+    check("T21 live gift: 3 pictures, each with the visible AI caption and alt text", g.mode === "live" && allLive(ps), ps[0].caption);
+    const giver = await phone(app, g.giverPath, 1280);
+    check("T21 the same on the giver's page", allLive(await pictures(giver)));
+    await shots(page, "t21-live-results");
+    await shots(giver, "t21-live-giver");
+    const said = (await words(page)) + (await words(giver));
+    check("T21 no live page says sample", !/sample/i.test(said), (said.match(/.{30}sample.{30}/i) || [""])[0]);
+    const served = [];
+    for (const k of ["r", "g"]) for (const f of (await app.see(g[k], k)).fittings) {
+      const r = await fetch(app.url + f.result.src);
+      served.push({ b: Buffer.from(await r.arrayBuffer()), type: r.headers.get("content-type"), name: r.headers.get("content-disposition") });
+    }
+    check("T21 all 6 served pictures have the sha256 of the file Clothsy sent, AI label inside", served.length === 6 && served.every((s) => sha(s.b) === sha(fake.result) && s.b.includes(LABEL)), sha(served[0].b).slice(0, 16));
+    check("T21 served as image/jpeg, saved as .jpg", served.every((s) => s.type === "image/jpeg" && /filename="giftfit-ai-try-on\.jpg"/.test(s.name)), served[0].name);
+    for (const [format, ext] of [["png", "png"], ["webp", "webp"]]) {
+      fake.set({ format });
+      const { end } = await app.finish([SHORT[0]]);
+      const r = await fetch(app.url + end.fittings[0].result?.src), b = Buffer.from(await r.arrayBuffer());
+      check(`T21 a ${format} result: same bytes, right type and ending, whatever the header said`, sha(b) === sha(fake.files[format]) && r.headers.get("content-type") === `image/${format}` && r.headers.get("content-disposition").includes(`.${ext}"`), r.headers.get("content-disposition"));
+    }
+    fake.set({ format: "html" });
+    const { end } = await app.finish([SHORT[0]]);
+    check("T21 a file that is no picture is not shown or stored", end.state === "rejected" && end.rejectCode === "RESULT_DOWNLOAD_FAILED" && !app.raw().includes("Not a picture"), `${end.state} ${end.rejectCode}`);
+    await app.stop(); await fake.close();
+  },
+
+  async T22() {
+    const cases = [["credits 0", { credits: 0 }, USED_UP], ["a refused key (401)", { refuseKey: true }, DOWN], ["503 on every start", { down: 503 }, DOWN], ["502 on every start", { down: 502 }, DOWN]];
+    await Promise.all(cases.map(async ([name, set, notice]) => {
+      const fake = await startFake(set), app = await startApp(fake);
+      let first = null;
+      if (set.down) { // the account looks fine, so the first gift finds out
+        first = await app.play();
+        check(`T22 ${name}: the gift that meets it says so, and that no credit was used`, first.mode === "live" && first.fit.state === "rejected" && first.fit.liveFailed === "down" && first.fit.noCredit, `${first.fit.state} ${first.fit.liveFailed}`);
+      }
+      const posts = fake.posts.length, uploads = fake.uploads;
+      const g = await app.finish(), page = await phone(app, g.recipientPath), giver = await phone(app, g.giverPath), home = await phone(app, "/");
+      const both = [await pictures(page), await pictures(giver)];
+      check(`T22 ${name}: a sample gift, every picture says sample on both phones`, g.mode === "mock" && both.every(allSamples), both[0][0]?.caption);
+      const said = [await words(page), await words(giver), await words(home)];
+      check(`T22 ${name}: both phones and the home page give the reason`, said.every((s) => s.includes(notice)), notice);
+      check(`T22 ${name}: no page credits Clothsy AI with these pictures`, !said.some((s) => s.includes(LIVE_CAPTION) || s.includes("Try-on by Clothsy AI")));
+      const inside = await Promise.all(g.end.fittings.map(async (f) => Buffer.from(await (await fetch(app.url + f.result.src)).arrayBuffer())));
+      check(`T22 ${name}: nothing sent to Clothsy after live is off, no AI label in a sample`, fake.posts.length === posts && fake.uploads === uploads && !inside.some((b) => b.includes(LABEL)), `${posts} starts tried before, ${fake.posts.length - posts} after`);
+      if (set.credits === 0) { await shots(home, "t22-home-used-up"); await shots(page, "t22-samples-used-up"); }
+      await app.stop(); await fake.close();
+    }));
+  },
+
+  async T23() {
+    const fake = await startFake(), app = await startApp(fake);
+    const g = await app.gift(), h = await app.gift();
+    const page = await phone(app, g.recipientPath);
+    await page.waitForSelector(tid("retention"));
+    const before = await words(page);
+    // The second phone keeps showing the live text it has: its polls are answered with the old answer until the tap.
+    const old = await app.see(h.r);
+    const late = await (await browser.newContext({ viewport: { width: 390, height: 844 }, extraHTTPHeaders: { "x-test-visitor": ADDRESS } })).newPage();
+    let frozen = true;
+    await late.route(`**/api/gifts/r/${h.r}`, (r) => (frozen ? r.fulfill({ json: old }) : r.continue()));
+    await late.goto(app.url + h.recipientPath, { waitUntil: "domcontentloaded" });
+    await late.waitForSelector(tid("retention"));
+    fake.set({ refuseKey: true });
+    await app.pass(61 * SEC); // the credits are asked again after a minute
+    await page.waitForSelector(tid("mode-note"), { timeout: 15000 });
+    const after = await words(page);
+    check("T23 opened before the yes while live goes off: the live text becomes the sample text", before.includes("train its AI") && !after.includes("train its AI") && after.includes("your selfie is not sent to Clothsy AI") && after.includes(DOWN));
+    await shots(page, "t23-sample-consent");
+    frozen = false;
+    const [answer] = await Promise.all([late.waitForResponse((r) => r.url().endsWith("/consent")), late.click(tid("consent"))]);
+    await late.waitForSelector(tid("msg"));
+    await late.waitForSelector(tid("mode-note"));
+    const told = await words(late);
+    check("T23 a yes to the old text gets 409, and the page then shows the new text", answer.status() === 409 && told.includes("Please read the new text first") && told.includes("your selfie is not sent to Clothsy AI"), answer.status());
+    const no = await app.yes(h.r, "live"), sent = await app.selfie(h.r), now = await app.see(h.r);
+    check("T23 no photo can be sent on that yes, and nothing reached Clothsy", no.status === 409 && no.code === "MODE_CHANGED" && sent.status === 403 && now.state === "created" && now.consentAt === null && fake.uploads === 0 && fake.posts.length === 0, `${no.status} ${sent.status} ${now.state}`);
+    const bare = await app.call("POST", `/api/gifts/r/${h.r}/consent`, { consent: true, adult: true, mode: "mock" });
+    check("T23 a yes to the sample text works", bare.status === 200 && bare.state === "consented" && bare.mode === "mock", bare.status);
+    await app.stop();
+    // The other way round: a yes that does not say which text, or says sample, never opens a live gift.
+    const fake2 = await startFake(), app2 = await startApp(fake2), k = await app2.gift();
+    const wrong = [await app2.yes(k.r, "mock"), await app2.yes(k.r, undefined)];
+    check("T23 a yes to the sample text does not count for a live gift", k.mode === "live" && wrong.every((w) => w.status === 409) && (await app2.selfie(k.r)).status === 403 && fake2.uploads === 0, wrong.map((w) => w.status).join());
+    await app2.stop(); await fake.close(); await fake2.close();
+  },
+
+  async T24() {
+    const fake = await startFake({ down: 503 }), app = await startApp(fake);
+    const red = await drawn("#c02020"), blue = await drawn("#2030c0");
+    const [a, b] = [await app.gift(), await app.gift()]; // both made while live still looked fine
+    const pages = await Promise.all([phone(app, a.recipientPath), phone(app, b.recipientPath)]);
+    for (const p of pages) await p.click(tid("consent"));
+    for (const p of pages) await p.waitForSelector(tid("upload"), { state: "attached" });
+    await Promise.all(pages.map((p) => upload(p, red)));
+    for (const p of pages) await p.waitForSelector(tid("live-failed"), { timeout: 15000 }); // also when the retries of both fill the start queue
+    const told = await pages[0].locator(tid("live-failed")).innerText();
+    check("T24 service fails after the selfie: the page says so, that the photo went to Clothsy AI, and no credit was used", told.includes("The live try-on did not work") && told.includes("You sent a photo to Clothsy AI") && told.includes("No credit was used.") && fake.starts.length === 0);
+    await shots(pages[0], "t24-live-failed");
+    const giver = await phone(app, a.giverPath);
+    await giver.waitForSelector(tid("live-failed"));
+    await shots(giver, "t24-live-failed-giver");
+    await sleep(4500); // two polls
+    check("T24 it never changes to samples by itself", (await app.see(a.r)).mode === "live" && (await pages[0].locator(tid("live-samples")).count()) === 1);
+
+    fake.set({ refuseKey: true });
+    await pages[0].click(tid("live-retry"));
+    await pages[0].waitForSelector(tid("msg"));
+    check("T24 Try again while it is still off says so and keeps both buttons", (await words(pages[0])).includes("It still does not work") && (await pages[0].locator(tid("live-samples")).count()) === 1);
+    fake.set({ refuseKey: false, down: 0 });
+    await pages[0].click(tid("live-retry"));
+    await pages[0].waitForSelector(tid("upload"), { state: "attached" });
+    const ups = fake.uploads;
+    await sleep(2500);
+    check("T24 Try again when it works asks for a new selfie, and sends nothing before that", fake.uploads === ups && fake.starts.length === 0);
+    await app.pass(63 * SEC); // the refused calls filled this minute's start queue
+    await upload(pages[0], blue);
+    check("T24 and then it finishes live", allLive(await pictures(pages[0])) && fake.starts.length === 3, `${fake.starts.length} starts`);
+
+    const before = [fake.uploads, fake.posts.length];
+    await pages[1].click(tid("live-samples"));
+    await pages[1].waitForSelector(tid("consent"));
+    const text = await words(pages[1]), v = await app.see(b.r);
+    check("T24 See sample pictures instead: the consent page again, with the sample text and where the first photo went", v.state === "created" && v.mode === "mock" && v.consentAt === null && text.includes("your selfie is not sent to Clothsy AI") && text.includes("The photo you sent earlier went to Clothsy AI"));
+    await shots(pages[1], "t24-samples-consent");
+    check("T24 no photo is taken before the new yes", (await app.selfie(b.r)).status === 403);
+    await pages[1].click(tid("consent"));
+    await pages[1].waitForSelector(tid("upload"), { state: "attached" });
+    await sleep(2500);
+    const held = await app.call("POST", "/api/test", { op: "photos", kind: "r", token: b.r, marker: "none-such" });
+    check("T24 after the yes it waits for a new selfie: the first one is not there and not used", (await app.see(b.r)).state === "consented" && held.fileFound && held.total === 0, `${held.total} photos held`);
+    await upload(pages[1], blue);
+    const ps = await pictures(pages[1]);
+    const pic = Buffer.from(await (await fetch(app.url + (await app.see(b.r)).fittings[0].result.src)).arrayBuffer());
+    const px = await sharp(pic).removeAlpha().raw().toBuffer();
+    let R = 0, B = 0; // background pixels of the first (red) and the second (blue) selfie
+    for (let i = 0; i < px.length; i += 3) { if (px[i] > 150 && px[i + 2] < 80 && px[i + 1] < 80) R++; if (px[i + 2] > 150 && px[i] < 80 && px[i + 1] < 80) B++; }
+    check("T24 then three samples made from the new selfie, nothing sent to Clothsy", allSamples(ps) && B > 10000 && R === 0 && fake.uploads === before[0] && fake.posts.length === before[1], `${B} pixels of the new photo, ${R} of the first`);
+    await app.stop(); await fake.close();
+  },
+
+  async T25() {
+    for (const [what, env] of [["day limit 3", { LIVE_DAILY_TRYONS: "3" }], ["visitor limit 3", { LIVE_PER_VISITOR_TRYONS: "3" }]]) {
+      const fake = await startFake({ delayMs: 1500 }), app = await startApp(fake, env);
+      const two = [await app.gift(), await app.gift()];
+      for (const g of two) await app.yes(g.r, "live");
+      const fits = await Promise.all(two.map((g) => app.selfie(g.r)));
+      const lost = fits.filter((f) => f.liveFailed === "used_up" && !f.photoSent && f.noCredit);
+      check(`T25 ${what}, two gifts of 3 at once: exactly 3 live starts, the other is told before its photo leaves`, two.every((g) => g.mode === "live") && fake.starts.length === 3 && lost.length === 1, `${fake.starts.length} starts`);
+      const same = await app.gift(), other = await app.gift(SHORT, "198.51.100.9");
+      const want = env.LIVE_PER_VISITOR_TRYONS ? "mock,live" : "mock,mock";
+      check(`T25 ${what}: after that the same visitor gets samples, another visitor gets ${want.split(",")[1]}`, `${same.mode},${other.mode}` === want && same.modeNote === "used_up", `${same.mode},${other.mode}`);
+      const rows = await app.sql("SELECT visitor FROM live_starts"), raw = app.raw();
+      check(`T25 ${what}: the database holds a keyed hash, never the address or its plain hash`, rows.length === 3 && rows.every((r) => /^[0-9a-f]{64}$/.test(r.visitor)) && !raw.includes(ADDRESS) && !raw.includes(sha(ADDRESS)), `${rows.length} rows`);
+      await app.pass(DAY + 60 * SEC);
+      const next = await app.gift();
+      const left = await app.sql("SELECT COUNT(*) AS n FROM live_starts WHERE visitor IS NOT NULL");
+      check(`T25 ${what}: 24 hours later the hash is gone and live is open again`, Number(left[0].n) === 0 && next.mode === "live", `${left[0].n} hashes, ${next.mode}`);
+      await app.stop(); await fake.close();
+    }
+  },
+
+  async T26() {
+    const fake = await startFake({ delayMs: 300, credits: 500, busy: 2 }), app = await startApp(fake);
+    const gs = [];
+    for (let i = 0; i < 5; i++) { const g = await app.gift(); await app.yes(g.r, "live"); gs.push(g); }
+    // The app's clock jumps on, so each call is noted in the app's time, the one its limit goes by.
+    const times = [], push = fake.posts.push.bind(fake.posts);
+    fake.posts.push = (p) => { times.push(p.at + app.offset); return push(p); };
+    await Promise.all(gs.map((g) => app.selfie(g.r)));
+    for (let i = 0; i < 3; i++) { await Promise.all(gs.map((g) => app.see(g.r))); await sleep(2600); }
+    const held = (await Promise.all(gs.map((g) => app.see(g.r)))).flatMap((v) => v.fittings).filter((f) => f.waiting).length;
+    check("T26 15 pieces at once: 12 calls leave, the rest wait their turn", times.length === 12 && held >= 3, `${times.length} calls, ${held} waiting`);
+    const gift = (await Promise.all(gs.map((g) => app.see(g.r)))).findIndex((v) => v.state === "fitting" && v.fittings.some((f) => f.waiting));
+    const page = await phone(app, gs[gift].recipientPath);
+    await page.waitForSelector(tid("fitlist"));
+    check("T26 such a piece says it is waiting its turn", (await page.locator(tid("fitlist")).innerText()).includes("waiting its turn"));
+    await shots(page, "t26-waiting-turn");
+    await app.pass(40 * SEC);
+    for (let i = 0; i < 2; i++) { await Promise.all(gs.map((g) => app.see(g.r))); await sleep(2600); }
+    check("T26 40 seconds later still no 13th call", times.length === 12, `${times.length} calls`);
+    await app.pass(62 * SEC);
+    const end = await Promise.all(gs.map((g) => app.until(g.r, ["done", "rejected"])));
+    const most = Math.max(...times.map((t) => times.filter((x) => x >= t && x < t + 60 * SEC).length));
+    check("T26 never more than 12 calls in any 60 seconds", most === 12, `most ${most}, ${times.length} calls in all`);
+    check("T26 all 15 pieces finish, each started once", end.every((v) => v.fittings.length === 3 && v.fittings.every((f) => f.result)) && fake.starts.length === 15 && times.length === 17, `${fake.starts.length} starts`);
+    const bodies = {};
+    for (const p of fake.posts) (bodies[p.key] ??= new Set()).add(p.body);
+    check("T26 a repeated key always has the same body", Object.keys(bodies).length === 15 && Object.values(bodies).every((s) => s.size === 1));
+    await app.stop(); await fake.close();
+  },
+
+  async T27() {
+    const db = path.join(TMP, "old.db"), c = createClient({ url: `file:${db}` });
+    await c.executeMultiple(fs.readFileSync(path.join(__dirname, "old-db-6e85d12.sql"), "utf8"));
+    const made = Number((await c.execute("SELECT MIN(created_at) AS t FROM gifts")).rows[0].t);
+    const rows = (await c.execute("SELECT * FROM gifts")).rows;
+    c.close();
+    const fake = await startFake(), app = await startApp(fake, {}, { db, at: made + 3600 * SEC });
+    const by = Object.fromEntries(rows.map((r) => [r.state, r])), v = {};
+    for (const s of ["created", "consented", "done"]) v[s] = await app.see(by[s].recipient_token);
+    check("T27 a database made by the app at 6e85d12 opens, and had no mode", !("mode" in rows[0]) && Object.values(v).every((x) => x.status === 200 && x.mode === "mock" && x.shortlist.length === 3), Object.values(v).map((x) => x.state).join());
+    const page = await phone(app, `/r/${by.done.recipient_token}`), giver = await phone(app, `/g/${by.done.giver_token}`);
+    check("T27 its finished gift still shows 3 samples and the pick on both phones", allSamples(await pictures(page)) && allSamples(await pictures(giver)) && v.done.pick === 1 && (await giver.locator(tid("picked-badge")).count()) === 1);
+    check("T27 a yes from before, with no word of which text, is asked again", v.created.state === "created" && v.consented.state === "created" && v.consented.consentAt === null, v.consented.state);
+    await app.yes(by.created.recipient_token, "mock"); await app.selfie(by.created.recipient_token);
+    const end = await app.until(by.created.recipient_token, ["done", "rejected"]);
+    check("T27 its open gift can still be played, as a sample", end.state === "done" && end.mode === "mock" && end.fittings.length === 3 && fake.posts.length === 0, end.state);
+    await app.stop();
+    const again = await startApp(fake, {}, { db, at: made + 7200 * SEC });
+    check("T27 and it opens a second time", (await again.see(by.done.recipient_token)).state === "done" && (await again.gift()).mode === "live");
+    await again.stop(); await fake.close();
+  },
+
+  async T28() {
+    const fake = await startFake({ delayMs: 12000 }), app = await startApp(fake), g = await app.gift();
+    await app.yes(g.r, "live");
+    const page = await phone(app, g.recipientPath);
+    await page.waitForSelector(tid("upload"), { state: "attached" });
+    await upload(page);
+    await page.waitForSelector(tid("progress"));
+    const bar = async () => Number(await page.locator('[role="progressbar"]').getAttribute("aria-valuenow"));
+    const steps = (await page.locator(".steps").innerText()).replace(/\s+/g, " ");
+    check("T28 the wait names only what has happened", /Photo received/.test(steps) && /Fitting the pieces/.test(steps) && !/drape|label|ready/i.test(steps), steps);
+    const early = await page.locator(tid("slow")).count();
+    await app.pass(35 * SEC);
+    await page.waitForSelector(tid("slow"), { timeout: 8000 });
+    const at35 = [await page.locator(tid("slow")).innerText(), await page.locator(tid("secs")).innerText(), await bar()];
+    check("T28 not before 30 s; at 35 s: taking longer than usual", early === 0 && at35[0] === "This is taking longer than usual.", at35.join(" | "));
+    await shots(page, "t28-slow-35s");
+    await app.pass(30 * SEC);
+    await page.waitForFunction(() => /leave it open/.test(document.querySelector('[data-testid="slow"]')?.textContent ?? ""), null, { timeout: 8000 });
+    const at65 = [await page.locator(tid("secs")).innerText(), await bar()];
+    check("T28 at 65 s: the page keeps checking and can be left open; the bar is not full", parseInt(at65[0]) >= 65 && at35[2] < 100 && at65[1] < 100, at65.join(" | "));
+    await shots(page, "t28-slow-65s");
+    check("T28 and then the pictures come", allLive(await pictures(page)));
+    await app.stop(); await fake.close();
+  },
+
+  async T29() {
+    const fake = await startFake({ fail: "overshirt" }), app = await startApp(fake), g = await app.finish();
+    const page = await phone(app, g.recipientPath), giver = await phone(app, g.giverPath);
+    const shown = [await pictures(page, 2), await pictures(giver, 2)], missed = await page.locator(tid("missed")).allInnerTexts();
+    check("T29 one of three fails: two shown on both phones, the third is named", shown.every((s) => s.length === 2) && missed.length === 1 && missed[0].startsWith("The tan overshirt with chest pockets could not be tried on"), missed[0]);
+    const said = [await words(page), await words(giver)];
+    check("T29 it was started, so nobody is told that no credit was used", fake.starts.length === 3 && !said.some((s) => /no credit/i.test(s)) && said[1].includes("could not be tried on"));
+    await shots(page, "t29-one-missing");
+    fake.set({ rejectPhoto: true, fail: "" });
+    const h = await app.play(), retake = await phone(app, h.recipientPath);
+    await retake.waitForSelector(tid("retake"));
+    check("T29 a refused photo never started: asked for another, and no credit is true here", h.fit.state === "rejected" && !h.fit.liveFailed && (await retake.locator(tid("retake")).innerText()).includes("No credit was used.") && fake.starts.length === 3);
+    await app.stop(); await fake.close();
+  },
+
+  async R1() {
+    const fake = await startFake({ credits: 130, delayMs: 200 }), day = "2027-01-05";
+    const env = { LIVE_RESERVE: "", LIVE_DAILY_TRYONS: "", LIVE_BUDGET_FROM: day, LIVE_BUDGET_CREDITS: "130", LIVE_STARTS_PER_MINUTE: "100" };
+    const modes = [];
+    // Three servers one after the other, each with an empty database, as after a restart on free hosting.
+    for (const lists of [[3, 3], [3, 3, 1], [1, 3]]) {
+      const app = await startApp(fake, env, { at: at(day) });
+      for (const n of lists) modes.push(`${n}:${(await app.finish(SHORT.slice(0, n))).mode}`);
+      if (modes.length === 2) check("R1 no warning in the log when the budget is set", !app.log().includes("LIVE_BUDGET_FROM"));
+      await app.stop();
+    }
+    check("R1 database lost twice in a day: exactly the day's 10 are started", fake.starts.length === 10 && fake.state.credits === 120, `${modes.join(" ")}, ${fake.state.credits} of 130 left`);
+    const next = await startApp(fake, env, { at: at("2027-01-06") });
+    for (const n of [3, 3, 3, 1, 1]) await next.finish(SHORT.slice(0, n));
+    check("R1 the next day 10 more, not one over", fake.starts.length === 20 && fake.state.credits === 110, `${fake.starts.length} starts, ${fake.state.credits} left`);
+    await next.stop();
+    const bare = await startApp(fake, { LIVE_RESERVE: "" }, { at: at(day) });
+    await bare.gift();
+    check("R1 budget missing: one clear warning in the log", bare.log().split("LIVE_BUDGET_FROM or LIVE_BUDGET_CREDITS is missing").length === 2);
+    await bare.stop(); await fake.close();
+  },
+
+  async R2() {
+    const fake = await startFake({ credits: 100, delayMs: 200 }), env = { LIVE_RESERVE: "", LIVE_DAILY_TRYONS: "", LIVE_STARTS_PER_MINUTE: "100" };
+    const app = await startApp(fake, env, { at: at("2027-01-21", "23:50") }), early = await app.finish([SHORT[0]]);
+    check("R2 100 credits at 23:50 on 21 January: samples, no start", early.mode === "mock" && early.modeNote === "used_up" && fake.posts.length === 0, `${early.mode} ${early.modeNote}`);
+    await app.pass(20 * 60 * SEC);
+    for (const n of [3, 3, 3, 1, 1]) await app.finish(SHORT.slice(0, n));
+    check("R2 at 00:10 on 22 January live starts again, 10 that day", fake.starts.length === 10 && fake.state.credits === 90, `${fake.starts.length} starts, ${fake.state.credits} left`);
+    await app.stop();
+    const again = await startApp(fake, env, { at: at("2027-01-22", "15:00") });
+    check("R2 still 10 after a restart with an empty database", (await again.finish([SHORT[0]])).mode === "mock" && fake.starts.length === 10);
+    await again.pass(DAY);
+    for (const n of [3, 3, 3, 1, 1]) await again.finish(SHORT.slice(0, n));
+    check("R2 10 more on 23 January", fake.starts.length === 20 && fake.state.credits === 80, `${fake.starts.length} starts, ${fake.state.credits} left`);
+    await again.stop(); await fake.close();
+  },
+
+  async R3() {
+    const fake = await startFake({ noAccount: true }), app = await startApp(fake), g = await app.finish();
+    check("R3 credits cannot be read: labelled samples with the reason, no start", g.mode === "mock" && g.modeNote === "down" && g.end.state === "done" && g.end.fittings.every((f) => f.result?.alt.startsWith("Sample picture:")) && fake.posts.length === 0 && fake.uploads === 0, `${g.mode} ${g.modeNote}`);
+    await app.stop();
+    fake.set({ noAccount: false });
+    const app2 = await startApp(fake), h = await app2.gift();
+    await app2.yes(h.r, "live");
+    fake.set({ noAccount: true });
+    await app2.pass(61 * SEC);
+    const f = await app2.selfie(h.r);
+    check("R3 not readable between the yes and the selfie: the photo stays here, no start", f.state === "rejected" && f.liveFailed === "down" && !f.photoSent && f.noCredit && fake.uploads === 0 && fake.posts.length === 0, `${f.state} ${f.liveFailed}`);
+    await app2.stop(); await fake.close();
+  },
+
+  async R4() {
+    const fake = await startFake({ credits: 104, delayMs: 1500 }), app = await startApp(fake, { LIVE_RESERVE: "" }, { at: at("2027-01-10") });
+    const two = [await app.gift(), await app.gift()];
+    for (const g of two) await app.yes(g.r, "live");
+    const fits = await Promise.all(two.map((g) => app.selfie(g.r)));
+    const third = await app.gift([SHORT[0], SHORT[1]]); // while the first is still running and not charged yet
+    await Promise.all(two.map((g) => app.until(g.r, ["done", "rejected"])));
+    check("R4 two gifts of 3 at once with 4 free: 3 starts, the line of 100 holds", two.every((g) => g.mode === "live") && fits.filter((f) => f.liveFailed === "used_up").length === 1 && fake.starts.length === 3 && fake.state.credits === 101, `${fake.starts.length} starts, ${fake.state.credits} left`);
+    check("R4 running try-ons count as used before they are charged", third.mode === "mock" && third.modeNote === "used_up", third.mode);
+    await app.pass(61 * SEC);
+    const last = await app.finish([SHORT[0]]), over = await app.finish([SHORT[0]]);
+    check("R4 the last one above the line is given out, the next is not", last.mode === "live" && over.mode === "mock" && fake.state.credits === 100, `${last.mode},${over.mode}, ${fake.state.credits} left`);
+    await app.stop(); await fake.close();
+  },
+
+  async R5() {
+    const fake = await startFake({ credits: 102 }), app = await startApp(fake, { LIVE_RESERVE: "" }, { at: at("2027-01-10") });
+    const g = await app.finish(), page = await phone(app, g.recipientPath);
+    check("R5 a shortlist of 3 with 2 left: all three are samples, with the reason", g.mode === "mock" && allSamples(await pictures(page)) && (await words(page)).includes(USED_UP) && fake.posts.length === 0);
+    const two = await app.finish(SHORT.slice(0, 2));
+    check("R5 a shortlist of 2 is still live, both pieces", two.mode === "live" && two.end.fittings.filter((f) => f.result).length === 2 && fake.starts.length === 2 && fake.state.credits === 100, two.mode);
+    await app.stop(); await fake.close();
+  },
+
+  async R6() {
+    const fake = await startFake(), app = await startApp(fake), sample = await startApp(fake, { CLOTHSY_MODE: "mock" });
+    const offers = async (a) => { const p = await phone(a, "/"); return p.locator("[data-garment]").evaluateAll((els) => els.map((e) => e.dataset.garment)); };
+    const [live, mock] = [await offers(app), await offers(sample)];
+    check("R6 the wrap top is not offered in live mode and is in sample mode", live.length === 5 && !live.includes(WRAP) && mock.length === 6 && mock.includes(WRAP), `${live.length} live, ${mock.length} sample`);
+    const direct = [await app.gift([WRAP]), await app.gift([SHORT[0], WRAP])];
+    check("R6 a direct request for it in live mode is refused", direct.every((d) => d.status === 400 && d.code === "GARMENT_NOT_LIVE") && fake.posts.length === 0, direct.map((d) => d.code).join());
+    const s = await sample.finish([WRAP]);
+    check("R6 in sample mode it gets its picture", s.end.state === "done" && s.end.mode === "mock", s.end.state);
+    await app.stop(); await sample.stop(); await fake.close();
+  },
+};
+
+// The owner's own test: open /demo and play both phones.
+async function demo(id, { set, env, prepare, live, notice }) {
+  const fake = await startFake(set), app = await startApp(fake, env);
+  await prepare?.(app);
+  const before = fake.posts.length;
+  const selfie = process.env.PHOTO ? fs.readFileSync(process.env.PHOTO) : photo;
+  const page = await phone(app, "/demo", 1280);
+  if (notice) await shots(page, `${id.toLowerCase()}-demo-start`);
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.click(tid("demo-start"));
+  const arjun = page.frameLocator('iframe[title^="Arjun"]'), maya = page.frameLocator('iframe[title^="Maya"]');
+  await arjun.locator(tid("consent")).click();
+  await arjun.locator(tid("upload")).waitFor({ state: "attached" });
+  await upload(arjun, selfie);
+  const caps = [];
+  for (const f of [arjun, maya]) {
+    await f.locator(tid("result")).nth(2).waitFor({ timeout: 30000 });
+    caps.push(await f.locator(tid("caption")).allInnerTexts());
+  }
+  const want = live ? LIVE_CAPTION : SAMPLE;
+  check(`${id} /demo: three ${live ? "live" : "sample"} pictures on both phones, each with its caption`, caps.every((c) => c.length === 3 && c.every((t) => t.startsWith(want))) && fake.posts.length - before === (live ? 3 : 0), caps[0][0]);
+  const notes = await Promise.all([arjun, maya].map((f) => f.locator(tid("mode-note")).allInnerTexts()));
+  check(`${id} /demo: ${notice ? "both phones say why" : "no sample notice"}`, notes.every((n) => (notice ? n.length === 1 && n[0] === notice : n.length === 0)), notes.flat()[0] ?? "");
+  await arjun.locator(tid("pick-1")).click();
+  await maya.locator(tid("picked-badge")).waitFor({ timeout: 15000 });
+  check(`${id} /demo: Arjun's pick arrives on Maya's phone`, (await maya.locator(tid("pick-status")).innerText()) === "Arjun's pick");
+  await shots(page, `${id.toLowerCase()}-demo-end`);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("tab", { name: "Maya's phone" }).click();
+  await page.screenshot({ path: `${OUT}/${id.toLowerCase()}-demo-maya-390.png`, fullPage: true });
+  await app.stop(); await fake.close();
+}
+T.D1 = () => demo("D1", { live: true });
+T.D2 = () => demo("D2", { set: { credits: 0 }, notice: USED_UP });
+T.D3 = async () => demo("D3", { env: { LIVE_DAILY_TRYONS: "3" }, notice: USED_UP, prepare: async (app) => { await app.finish(); } });
+
+(async () => {
+  fs.mkdirSync(OUT, { recursive: true });
+  const asked = process.argv.slice(2), unknown = asked.filter((a) => !T[a]);
+  if (unknown.length) throw new Error(`no such test: ${unknown}`);
+  photo = await drawn("#FAF6F1");
+  browser = process.env.CDP_URL ? await chromium.connectOverCDP(process.env.CDP_URL) : await chromium.launch();
+  const first = ["R1", "R2", "T24", "T22"]; // the long ones
+  const todo = (asked.length ? asked : Object.keys(T)).sort((a, b) => first.includes(b) - first.includes(a));
+  const t0 = Date.now();
+  await Promise.all([1, 2, 3, 4].map(async () => {
+    for (let id; (id = todo.shift()); ) {
+      const t = Date.now();
+      await T[id]().catch((e) => check(`${id} ran to its end`, false, String(e.stack || e).slice(0, 600)));
+      console.log(`     ${id} took ${Math.round((Date.now() - t) / 1000)} s`);
+    }
+  }));
+  for (const c of children) c.kill();
+  await browser.close();
+  fs.rmSync(TMP, { recursive: true, force: true });
+  fs.writeFileSync(`${OUT}/results.json`, JSON.stringify(results, null, 1));
+  const bad = results.filter((r) => !r.ok);
+  console.log(`${results.length - bad.length}/${results.length} checks pass in ${Math.round((Date.now() - t0) / 1000)} s`);
+  process.exit(bad.length ? 1 : 0);
+})().catch((e) => { console.error(e); for (const c of children) c.kill(); process.exit(1); });

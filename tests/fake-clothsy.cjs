@@ -13,8 +13,9 @@
 //   down          503 or 502: every POST /tryons answers that (uploads and /account still work)
 //   busy          this many POST /tryons answer 429 with `retryAfter` seconds (it counts down)
 //   fail          part of a garment title: that piece ends as "failed"
+//   format        what a result file is: jpeg, png, webp, or html (a page instead of a picture)
 //   rejectPhoto   true: every POST /tryons answers 422 PERSON_PHOTO_REJECTED
-// Read: fake.result (the picture bytes), fake.posts (every POST /tryons: at, key, body, status),
+// Read: fake.result (the picture bytes), fake.files (the same picture per format), fake.posts (every POST /tryons: at, key, body, status),
 //   fake.starts (accepted ones, a repeated key once), fake.uploads, fake.state (settings, with credits left).
 // By hand: node tests/fake-clothsy.cjs 4010 '{"delayMs":9000}'; then POST /_set and GET /_state.
 const http = require("node:http");
@@ -27,10 +28,12 @@ const XMP = `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <?xpacket end="w"?>`;
 
 async function startFake(settings = {}, port = 0) {
-  const state = { delayMs: 500, credits: 100, refuseKey: false, noAccount: false, down: 0, busy: 0, retryAfter: 1, fail: "", rejectPhoto: false, ...settings };
+  const state = { delayMs: 500, credits: 100, refuseKey: false, noAccount: false, down: 0, busy: 0, retryAfter: 1, fail: "", format: "jpeg", rejectPhoto: false, ...settings };
   const result = await sharp({ create: { width: 600, height: 800, channels: 3, background: "#8a8f98" } })
     .composite([{ input: Buffer.from('<svg width="600" height="800"><circle cx="300" cy="200" r="90" fill="#d9b99b"/><rect x="170" y="310" width="260" height="380" rx="40" fill="#f4f1ea"/><text x="300" y="770" font-size="34" text-anchor="middle" fill="#fff">FAKE CLOTHSY RESULT</text></svg>') }])
     .jpeg({ quality: 88 }).withXmp(XMP).toBuffer();
+  const picture = sharp(result).keepMetadata();
+  const files = { jpeg: result, png: await picture.clone().png().toBuffer(), webp: await picture.clone().webp().toBuffer(), html: Buffer.from("<!doctype html><p>Not a picture</p>") };
   const posts = [], starts = [], jobs = new Map();
   let uploads = 0;
   const server = http.createServer(async (req, res) => {
@@ -41,7 +44,7 @@ async function startFake(settings = {}, port = 0) {
     const p = new URL(req.url, "http://x").pathname.replace(/^\/api\/v1/, "");
     if (p === "/_set") { Object.assign(state, JSON.parse(body.toString() || "{}")); return json(200, state); }
     if (p === "/_state") return json(200, { ...state, uploads, starts: starts.length, posts: posts.map(({ at, key, status }) => ({ at, key, status })) });
-    if (p.startsWith("/results/")) { res.writeHead(200, { "content-type": "image/jpeg", "content-length": result.length }); return res.end(result); }
+    if (p.startsWith("/results/")) { const b = files[state.format]; res.writeHead(200, { "content-type": "image/jpeg", "content-length": b.length }); return res.end(b); } // the header always says JPEG: the app must look at the bytes
     if (state.refuseKey) return json(401, { error: "This API key is not valid.", code: "INVALID_API_KEY" });
     if (p === "/account") return state.noAccount ? json(500, { error: "No answer.", code: "INTERNAL_ERROR" }) : json(200, { credits: state.credits, scope: "key" });
     if (req.method === "POST" && p === "/images") { uploads++; return json(201, { id: `img_${uploads}`, expiresAt: new Date(Date.now() + 864e5).toISOString() }); }
@@ -72,7 +75,7 @@ async function startFake(settings = {}, port = 0) {
   });
   await new Promise((r) => server.listen(port, "127.0.0.1", r));
   return {
-    base: `http://127.0.0.1:${server.address().port}/api/v1`, result, posts, starts, state,
+    base: `http://127.0.0.1:${server.address().port}/api/v1`, result, files, posts, starts, state,
     get uploads() { return uploads; },
     set: (o) => Object.assign(state, o),
     close: () => new Promise((r) => { server.closeAllConnections(); server.close(r); }),
