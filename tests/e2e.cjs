@@ -801,7 +801,7 @@ async function scopedLog(req, tok) {
     await p.waitForSelector('[data-testid="result-img"]', { timeout: 60000 });
     const cap = await p.locator('[data-testid="caption"]').first().innerText();
     await p.close();
-    check("T14 live screens: cited speed line and measured seconds are shown", /most results are ready in under 30 seconds/.test(wait) && !/15 to 30/.test(wait) && /\d+ s\b/.test(wait) && /AI try-on - .*Fitted in [\d.]+ s\./.test(cap), cap);
+    check("T14 live screens: cited speed line and measured seconds are shown", /most results are ready in under 30 seconds/.test(wait) && !/15 to 30/.test(wait) && /\d+ s\b/.test(wait) && /AI try-on - .*Fitted in [\d.]+\ss\./.test(cap), cap);
   } catch (e) {
     check("T14 live screens", false, String(e).slice(0, 300));
   }
