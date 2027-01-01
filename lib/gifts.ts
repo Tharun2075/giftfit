@@ -4,7 +4,7 @@ import type { InValue } from "@libsql/client";
 import { all, db, one, run } from "./db";
 import { client, errCode, garmentImageId, mayStart, mode, resultBytes, scrubUrls, type Mode } from "./clothsy";
 import { now as clock } from "./clock";
-import { endStart, liveOff, neverStarted, releaseStart, reserveStarts, setLiveOff, setLiveOn, sweepLive, type OffReason } from "./live";
+import { endStart, giftNeverStarted, liveOff, neverStarted, releaseStart, reserveStarts, setLiveOff, setLiveOn, sweepLive, type OffReason } from "./live";
 import { burnCaption } from "./caption";
 import { COPY } from "./mode-copy";
 import { garmentById, offered, type Garment } from "./garments";
@@ -94,9 +94,13 @@ const REVIEW_AFTER_MS = 5 * 60_000;
 const START_LIMIT_MS = 2 * 60_000;
 const PLACE_LIMIT_MS = 10 * 60_000;
 const RESULT_LIMIT_MS = 15 * 60_000;
+// Both modes: a selfie still not uploaded after this was cut off. Longer than the SDK's three tries of 30 s.
+const UPLOAD_LIMIT_MS = 3 * 60_000;
 // A selfie held by the mock lives at most 10 minutes: the limit plus one sweep stays under that.
 const PHOTO_LIMIT_MS = 9 * 60_000;
 const SWEEP_EVERY_MS = 30_000;
+
+const UPLOAD_LOST = "The upload was cut off. Please send your photo again.";
 
 export class GiftError extends Error {
   constructor(public code: string, message: string, public status = 400) {
@@ -523,7 +527,11 @@ export async function advance(g: Gift): Promise<Gift> {
   // Nothing of this gift can be shown any more, so do not keep the photo for it.
   const gone = unavailable(g);
   if (gone) return stopFitting(g, "GARMENT_UNAVAILABLE", gone);
-  const open = (await fittingsOf(g)).filter((f) => f.state === "fitting");
+  const pieces = await fittingsOf(g);
+  // The server went down before the pieces were written: nothing was sent, so the photo is asked for again.
+  if (!pieces.length && now - Number(g.fit_started_at) > UPLOAD_LIMIT_MS)
+    return (await cas(g, "rejected", { reject_code: "UPLOAD_LOST", reject_reason: UPLOAD_LOST })) ?? byId(g.id);
+  const open = pieces.filter((f) => f.state === "fitting");
   await Promise.all(open.map((f) => advanceFitting(g, f, now)));
   return settle(await byId(g.id));
 }
@@ -537,6 +545,14 @@ async function advanceFitting(g: Gift, f: Fitting, now: number) {
   if (claim.rowsAffected !== 1) return;
   f = await fById(f.id);
 
+  if (!f.job_id && !g.person_image_id) {
+    // The server went down during the upload. The photo is not kept anywhere, so nothing can resume it.
+    if (now - f.started_at > UPLOAD_LIMIT_MS) {
+      await fcas(f, "rejected", { reject_code: "UPLOAD_LOST", reject_reason: UPLOAD_LOST });
+      if (g.mode === "live") await releaseStart(f.idempotency_key);
+    }
+    return;
+  }
   if (!f.job_id) {
     // Crash or transient error between upload and create: re-send with the SAME key.
     if (g.person_image_id && (f.waiting || now - f.started_at > RESUME_AFTER_MS)) {
@@ -658,7 +674,7 @@ export async function view(g: Gift, kind: "g" | "r") {
     photoSent: g.mode === "live" ? g.live_photo_at !== null : g.attempt > 0,
     livePhoto: g.live_photo_at !== null, // a photo of this gift is with Clothsy AI, whatever the mode is now
     liveFailed: off,
-    noCredit: noCredit.every(Boolean), // no fittings at all: nothing was started
+    noCredit: fs.length ? noCredit.every(Boolean) : await giftNeverStarted(g.id),
     state: g.state,
     version: g.version,
     giverName: g.giver_name,

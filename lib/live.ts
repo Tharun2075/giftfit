@@ -48,6 +48,12 @@ export function creditLine(t: number): number {
   return Math.max(0, line, envInt("LIVE_CREDIT_FLOOR", 0));
 }
 
+/** What may never be used, not even by try-ons this database does not know of: the reserve while it is kept, or the fixed floor. */
+function hardLine(t: number): number {
+  const until = envTime("LIVE_RESERVE_UNTIL") ?? Date.UTC(2027, 0, 22);
+  return Math.max(t < until ? envInt("LIVE_RESERVE", 100) : 0, envInt("LIVE_CREDIT_FLOOR", 0));
+}
+
 const shared = globalThis as unknown as { giftfitCredits?: Promise<void> | null; giftfitLiveSweep?: number; giftfitBudgetWarned?: boolean };
 
 /** One clear line in the server log when the budget is not set. Called at server start. */
@@ -118,18 +124,24 @@ export async function sweepLive() {
 
 // The limits as SQL, used for asking and for taking, so the two can never disagree.
 // Credits: what Clothsy last reported, less every start that report may not include yet.
+// A new database (free hosting loses the disk at a restart) cannot know what was still running before it,
+// so for its first 15 minutes it stays one whole day's try-ons above the hard line.
 type Cond = { sql: string; args: InValue[] };
 const dayOk = (n: number, t: number): Cond => ({ sql: "(SELECT COUNT(*) FROM live_starts WHERE at>=?) + ? <= ?", args: [utcDay(t), n, dailyLimit()] });
 const visitorOk = (n: number, t: number, visitor: string): Cond => ({
   sql: "(SELECT COUNT(*) FROM live_starts WHERE visitor=? AND at>?) + ? <= ?",
   args: [visitor, t - DAY_MS, n, visitorLimit()],
 });
-const creditsOk = (n: number, t: number): Cond => ({
-  sql: `COALESCE((SELECT CAST(c.v AS INTEGER) - (SELECT COUNT(*) FROM live_starts s WHERE s.ended_at>=c.at
+const creditsOk = (n: number, t: number): Cond => {
+  const hard = hardLine(t);
+  return {
+    sql: `COALESCE((SELECT CAST(c.v AS INTEGER) - (SELECT COUNT(*) FROM live_starts s WHERE s.ended_at>=c.at
           OR (s.ended_at IS NULL AND (s.at>c.at-${UNSEEN_MS} OR EXISTS(SELECT 1 FROM fittings f WHERE f.idempotency_key=s.key AND f.state='fitting'))))
-        FROM live_state c WHERE c.k='credits' AND c.v IS NOT NULL) - ? >= ?, 0)`,
-  args: [n, creditLine(t)],
-});
+        FROM live_state c WHERE c.k='credits' AND c.v IS NOT NULL) - ?
+        >= MAX(?, ? + CASE WHEN EXISTS(SELECT 1 FROM live_state WHERE k='born' AND at>?) THEN ? ELSE 0 END), 0)`,
+    args: [n, creditLine(t), hard, t - UNSEEN_MS, hard > 0 ? dailyLimit() : 0],
+  };
+};
 const holds = async (c: Cond) => Number((await one<{ ok: number }>(`SELECT (${c.sql}) AS ok`, c.args))?.ok) === 1;
 
 /**
@@ -179,12 +191,16 @@ export async function reserveStarts(keys: string[], visitor: string): Promise<bo
 }
 
 // Calls after which a try-on may be running: accepted, no answer, or an error that does not say.
-const MAY_RUN = `SELECT 1 FROM request_log WHERE idempotency_key=? AND path='/tryons' AND mode='live'
+const MAY_RUN = `path='/tryons' AND mode='live'
   AND (status IS NULL OR status<400 OR (status>=500 AND COALESCE(code,'') NOT IN ('START_FAILED','UNAVAILABLE')))`;
 
 /** True only when no call for this key can have started a try-on, so no credit can have been used. */
 export async function neverStarted(key: string): Promise<boolean> {
-  return !(await one(MAY_RUN, [key]));
+  return !(await one(`SELECT 1 FROM request_log WHERE idempotency_key=? AND ${MAY_RUN}`, [key]));
+}
+/** The same for a whole gift, every attempt included. For gifts that no longer show their pieces. */
+export async function giftNeverStarted(giftId: string): Promise<boolean> {
+  return !(await one(`SELECT 1 FROM request_log WHERE gift_id=? AND ${MAY_RUN}`, [giftId]));
 }
 /** Give the place back, if the service refused this start for certain or was never asked. */
 export async function releaseStart(key: string) {

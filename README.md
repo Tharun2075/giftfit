@@ -64,7 +64,7 @@ sequenceDiagram
         S->>C: GET /tryons/id
     end
     S->>C: GET resultUrl (logged as /result-download, never the secret link; a 404 ends that piece as needs_review)
-    Note over S: caption burned in, XMP label added, CAS fitting -> done
+    Note over S: live: file kept byte for byte. Sample mode: caption burned in, XMP label added. CAS fitting -> done
     Note over S: all pieces settled: gift -> done, selfie id dropped, 24 h expiry starts
     S-->>R: try-ons with "This one" / "None of these"
     S-->>G: try-ons only (never the selfie file)
@@ -190,11 +190,11 @@ Start the production build in mock mode with the test hooks on, then run the bro
 | T19 | "Wrap it" (mouse or keyboard) shows "Wrapped", a status region says so and that nothing was bought, the state stays while the page updates, and a new pick starts unwrapped. | PASS |
 | T20 | Broken JSON, `null` or an empty body to the POST routes gives 400 with a short message, and the gift is untouched. | PASS |
 
-100/100 checks pass, twice in a row, plus T8 and `tsc --noEmit`.
+100/100 checks pass, plus T8 and `tsc --noEmit`.
 
 ### Live mode tests
 
-T21 to T29, R1 to R6 and D1 to D3 run the live mode against `tests/fake-clothsy.cjs`, a fake Clothsy on the same machine. They need no key and never call the real service. Each test starts its own server, database and ports, and at most 4 run at a time:
+T21 to T29, R1 to R9 and D1 to D3 run the live mode against `tests/fake-clothsy.cjs`, a fake Clothsy on the same machine. They need no key and never call the real service. Each test starts its own server, database and ports, and at most 4 run at a time:
 
     npm run build && node tests/live.cjs        # or only some: node tests/live.cjs T21 R4
 
@@ -215,9 +215,12 @@ T21 to T29, R1 to R6 and D1 to D3 run the live mode against `tests/fake-clothsy.
 | R4 | Two gifts at the same moment near the reserve: not one start goes below it. Running try-ons count as used before they are charged. | PASS |
 | R5 | 2 try-ons left and a shortlist of 3: all three are samples. A shortlist of 2 is still live. | PASS |
 | R6 | The wrap top is not offered in live mode, and a direct request for it is refused. Sample mode still has it. | PASS |
+| R7 | The server is killed while three try-ons are being started, or their answers are lost. The page does not say that no credit was used, and the day's places stay taken. | PASS |
+| R8 | The server is killed during the photo upload: after 3 minutes the page asks for the photo again, and the second photo gives three pictures. Live and sample mode. | PASS |
+| R9 | The disk is lost with three try-ons still running and 104 credits: no new start, so the held-back 100 stay untouched. 15 minutes later the normal line applies again. | PASS |
 | D1 to D3 | `/demo` played tap by tap in a real browser, on both phones: live, with no credits, and with the day's try-ons used up. | PASS |
 
-111/111 checks pass, twice in a row. To see that the tests notice a fault, we broke three rules on purpose, each in its own copy: the unchanged result file, the reserve, and the check of which consent text was read. T21, then R1, R2, R4 and R5, then T23 failed, as they should.
+124/124 checks pass, twice in a row. R7 to R9 came from an independent review that broke an earlier version; on that version they fail. To see that the tests notice a fault, we broke three rules on purpose, each in its own copy: the unchanged result file, the reserve, and the check of which consent text was read. T21, then R1, R2, R4 and R5, then T23 failed, as they should.
 
 ## Limits
 
@@ -262,7 +265,7 @@ These settings protect the credits. All are optional:
 | `LIVE_CREDIT_FLOOR` | 0 | Never go below this many credits |
 | `LIVE_RESERVE` | 100 | Credits held back until `LIVE_RESERVE_UNTIL` |
 | `LIVE_RESERVE_UNTIL` | `2027-01-22T00:00:00Z` | When the held-back credits are released |
-| `LIVE_BUDGET_FROM`, `LIVE_BUDGET_CREDITS` | not set | First day (`YYYY-MM-DD`) and the credits on that day. With both, the day's limit is also checked against Clothsy's own credit count, so a lost database cannot reset it. Without them the server writes a warning at start |
+| `LIVE_BUDGET_FROM`, `LIVE_BUDGET_CREDITS` | not set | First day (`YYYY-MM-DD`) and the credits on that day. With both, the day's limit is also checked against Clothsy's own credit count, so a lost database does not reset it. Try-ons still running when the database is lost are not in that count yet. So while credits are held back, a database under 15 minutes old starts a gift only with one day's limit to spare above the held-back credits. Without them the server writes a warning at start |
 
 Deploying to Vercel needs `DATABASE_URL=libsql://<db>.turso.io` and `DATABASE_AUTH_TOKEN` (Turso free tier): same SQL, same compare-and-set. A serverless host does not keep the 30 second timer running, so there the limit is checked on requests only.
 

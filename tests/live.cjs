@@ -1,4 +1,4 @@
-// Giftfit live-mode tests T21 to T29 and R1 to R6, plus D1 to D3 (/demo played tap by tap on both phones).
+// Giftfit live-mode tests T21 to T29 and R1 to R9, plus D1 to D3 (/demo played tap by tap on both phones).
 // Every live server here talks to tests/fake-clothsy.cjs on 127.0.0.1. The real Clothsy AI is never called and no key is needed.
 // Run after `npm run build`:  node tests/live.cjs [T21 R4 ...]
 //   CDP_URL=http://127.0.0.1:<port>  attach to a running Chrome instead of starting one
@@ -20,7 +20,7 @@ const SHORT = ["white-mandarin-shirt", "tan-overshirt", "grey-linen-henley"];
 const WRAP = "burgundy-wrap-top";
 const LABEL = "compositeWithTrainedAlgorithmicMedia"; // inside Clothsy's AI label
 const ADDRESS = "203.0.113.7"; // a documentation address: nobody's
-const SEC = 1000, DAY = 864e5;
+const SEC = 1000, MIN = 60 * SEC, DAY = 864e5;
 const USED_UP = "Today's live try-ons are used up, so these are sample pictures.";
 const DOWN = "The live try-on service is not available right now, so these are sample pictures.";
 const SAMPLE = "Sample picture, not a real try-on";
@@ -73,6 +73,8 @@ async function startApp(fake, env = {}, { at = noon(Date.now()), db = path.join(
     get offset() { return offset; },
     log: () => log.join(""),
     stop: () => new Promise((r) => { children.delete(child); child.on("exit", r); child.kill(); }),
+    /** The server dies at once, like a restart of the host. */
+    crash: () => new Promise((r) => { children.delete(child); child.on("exit", r); child.kill("SIGKILL"); }),
     /** Move the app's clock on by this much. */
     pass: (ms) => call("POST", "/api/test", { op: "clock", offsetMs: (offset += ms) }),
     gift: async (ids = SHORT, visitor) => {
@@ -442,6 +444,7 @@ const T = {
 
   async R4() {
     const fake = await startFake({ credits: 104, delayMs: 1500 }), app = await startApp(fake, { LIVE_RESERVE: "" }, { at: at("2027-01-10") });
+    await app.pass(16 * MIN); // no longer a new database (R9)
     const two = [await app.gift(), await app.gift()];
     for (const g of two) await app.yes(g.r, "live");
     const fits = await Promise.all(two.map((g) => app.selfie(g.r)));
@@ -457,6 +460,7 @@ const T = {
 
   async R5() {
     const fake = await startFake({ credits: 102 }), app = await startApp(fake, { LIVE_RESERVE: "" }, { at: at("2027-01-10") });
+    await app.pass(16 * MIN); // no longer a new database (R9)
     const g = await app.finish(), page = await phone(app, g.recipientPath);
     check("R5 a shortlist of 3 with 2 left: all three are samples, with the reason", g.mode === "mock" && allSamples(await pictures(page)) && (await words(page)).includes(USED_UP) && fake.posts.length === 0);
     const two = await app.finish(SHORT.slice(0, 2));
@@ -474,6 +478,77 @@ const T = {
     const s = await sample.finish([WRAP]);
     check("R6 in sample mode it gets its picture", s.end.state === "done" && s.end.mode === "mock", s.end.state);
     await app.stop(); await sample.stop(); await fake.close();
+  },
+
+  // Three starts reach Clothsy but their answers do not reach us. Whatever comes next, credits may have been used.
+  async R7() {
+    const claims = (v) => v.noCredit || v.fittings.some((f) => f.noCredit);
+    const places = async (app) => Number((await app.sql("SELECT COUNT(*) n FROM live_starts"))[0].n);
+    await Promise.all(["402", "decline", "erase"].map(async (then) => {
+      const fake = await startFake({ silent: "hang", delayMs: 60000 }), app = await startApp(fake), g = await app.gift();
+      await app.yes(g.r, "live");
+      app.selfie(g.r).catch(() => {});
+      for (let i = 0; i < 100 && fake.starts.length < 3; i++) await sleep(100);
+      await app.crash();
+      fake.set({ silent: "", broke: then === "402" });
+      const app2 = await startApp(fake, {}, { db: app.db, at: Date.now() + app.offset + 16 * SEC });
+      if (then !== "402") await app2.call("POST", `/api/gifts/r/${g.r}/${then}`, {});
+      const v = await app2.until(g.r, ["rejected", "declined", "expired"]), giver = await app2.see(g.g, "g");
+      check(`R7 server killed while 3 starts are on their way, then ${then}: no claim that no credit was used, the places stay taken`, fake.starts.length === 3 && v.state === { 402: "rejected", decline: "declined", erase: "expired" }[then] && !claims(v) && !claims(giver) && (await places(app2)) === 3, `${fake.starts.length} starts, ${v.state}, ${await places(app2)} places`);
+      await app2.stop(); await fake.close();
+    }));
+    const fake = await startFake({ silent: "cut", delayMs: 60000 }), app = await startApp(fake), g = await app.play();
+    await app.call("POST", `/api/gifts/r/${g.r}/decline`, {});
+    const v = await app.see(g.r);
+    check("R7 answers lost on the way back, then decline: the same", fake.starts.length === 3 && v.state === "declined" && !claims(v) && (await places(app)) === 3, `${fake.starts.length} starts, ${v.state}`);
+    fake.set({ silent: "" });
+    const h = await app.gift();
+    await app.yes(h.r, "live");
+    await app.call("POST", `/api/gifts/r/${h.r}/decline`, {});
+    check("R7 declined before any photo: it does say so", (await app.see(h.r)).noCredit === true);
+    await app.stop(); await fake.close();
+  },
+
+  async R8() {
+    for (const kind of ["live", "mock"]) {
+      const fake = await startFake({ uploadMs: kind === "live" ? 5000 : 0 }), env = { CLOTHSY_MODE: kind }, app = await startApp(fake, env), g = await app.gift();
+      await app.yes(g.r, kind);
+      if (kind === "live") { app.selfie(g.r).catch(() => {}); await sleep(1500); await app.crash(); }
+      else { // the stand-in takes the photo at once, so the same state is written by hand
+        await app.crash();
+        await app.sql("UPDATE gifts SET state='fitting', attempt=1, version=version+1, fit_started_at=" + Math.round(Date.now() + app.offset));
+      }
+      fake.set({ uploadMs: 0 });
+      const app2 = await startApp(fake, env, { db: app.db, at: Date.now() + app.offset + MIN });
+      const early = await app2.see(g.r);
+      await app2.pass(3 * MIN);
+      const v = await app2.until(g.r, ["rejected"], 10000);
+      check(`R8 server killed during the upload (${kind}): after 3 minutes the page asks for the photo again, nothing was started`, early.state === "fitting" && v.state === "rejected" && v.rejectCode === "UPLOAD_LOST" && v.noCredit && fake.posts.length === 0, `${early.state}, ${v.state} ${v.rejectCode}`);
+      await app2.selfie(g.r);
+      const end = await app2.until(g.r, ["done", "rejected"]);
+      check(`R8 the photo sent again (${kind}): three pictures`, end.state === "done" && end.fittings.filter((f) => f.result).length === 3 && fake.starts.length === (kind === "live" ? 3 : 0), end.state);
+      await app2.stop(); await fake.close();
+    }
+  },
+
+  async R9() {
+    const fake = await startFake({ credits: 104, delayMs: 20000 }), env = { LIVE_RESERVE: "", LIVE_DAILY_TRYONS: "" }, app = await startApp(fake, env, { at: at("2027-01-10") });
+    await app.pass(16 * MIN);
+    const g = await app.play();
+    await app.crash();
+    const app2 = await startApp(fake, env, { at: at("2027-01-10", "12:17") }), h = await app2.play(); // an empty disk
+    check("R9 restart with an empty disk, 3 try-ons still running, 104 credits: no more starts, labelled samples", g.mode === "live" && h.mode === "mock" && h.modeNote === "used_up" && fake.starts.length === 3, `${g.mode}, ${h.mode}, ${fake.starts.length} starts`);
+    await app2.pass(16 * MIN);
+    check("R9 fifteen minutes later the last ones above the line are given out again", (await app2.gift()).mode === "live");
+    await app2.stop();
+    fake.set({ credits: 130 });
+    const app3 = await startApp(fake, env, { at: at("2027-01-10") });
+    check("R9 a new database well above the line: live at once", (await app3.gift()).mode === "live");
+    await app3.stop();
+    fake.set({ credits: 60 });
+    const app4 = await startApp(fake, env, { at: at("2027-01-27") });
+    check("R9 a new database during judging, the reserve given out: live at once", (await app4.gift()).mode === "live");
+    await app4.stop(); await fake.close();
   },
 };
 

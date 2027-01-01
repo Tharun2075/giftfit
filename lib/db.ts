@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient, type Client, type InValue } from "@libsql/client";
 import { mkdirSync } from "node:fs";
+import { now } from "./clock";
 
 // One libSQL client for the whole server. Locally it is a SQLite file; on Vercel
 // the same code points at a Turso database (DATABASE_URL=libsql://..., free tier).
@@ -175,6 +176,8 @@ async function prepare(c: Client) {
   }
   for (const s of SCHEMA) await c.execute(s);
   await addGiftMode(c);
+  // When this database was made. A new one knows nothing of try-ons started before it (see creditsOk in live.ts).
+  await c.execute({ sql: "INSERT OR IGNORE INTO live_state(k,v,at) VALUES('born',NULL,?)", args: [now()] });
   // Until 2026-12-22 the mock kept every upload, selfies included, in mock_images. Purge it.
   // Garment pictures are ours and simply upload again.
   const old = await c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mock_images'");

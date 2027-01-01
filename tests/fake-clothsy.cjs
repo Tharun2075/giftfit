@@ -14,6 +14,9 @@
 //   busy          this many POST /tryons answer 429 with `retryAfter` seconds (it counts down)
 //   fail          part of a garment title: that piece ends as "failed"
 //   format        what a result file is: jpeg, png, webp, or html (a page instead of a picture)
+//   broke         true: every POST /tryons answers 402 INSUFFICIENT_CREDITS
+//   silent        "hang" or "cut": a POST /tryons is accepted and started, but its answer never arrives
+//   uploadMs      time an upload takes
 //   rejectPhoto   true: every POST /tryons answers 422 PERSON_PHOTO_REJECTED
 // Read: fake.result (the picture bytes), fake.files (the same picture per format), fake.posts (every POST /tryons: at, key, body, status),
 //   fake.starts (accepted ones, a repeated key once), fake.uploads, fake.state (settings, with credits left).
@@ -28,7 +31,7 @@ const XMP = `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <?xpacket end="w"?>`;
 
 async function startFake(settings = {}, port = 0) {
-  const state = { delayMs: 500, credits: 100, refuseKey: false, noAccount: false, down: 0, busy: 0, retryAfter: 1, fail: "", format: "jpeg", rejectPhoto: false, ...settings };
+  const state = { delayMs: 500, credits: 100, refuseKey: false, noAccount: false, down: 0, busy: 0, retryAfter: 1, fail: "", format: "jpeg", rejectPhoto: false, broke: false, silent: "", uploadMs: 0, ...settings };
   const result = await sharp({ create: { width: 600, height: 800, channels: 3, background: "#8a8f98" } })
     .composite([{ input: Buffer.from('<svg width="600" height="800"><circle cx="300" cy="200" r="90" fill="#d9b99b"/><rect x="170" y="310" width="260" height="380" rx="40" fill="#f4f1ea"/><text x="300" y="770" font-size="34" text-anchor="middle" fill="#fff">FAKE CLOTHSY RESULT</text></svg>') }])
     .jpeg({ quality: 88 }).withXmp(XMP).toBuffer();
@@ -47,7 +50,7 @@ async function startFake(settings = {}, port = 0) {
     if (p.startsWith("/results/")) { const b = files[state.format]; res.writeHead(200, { "content-type": "image/jpeg", "content-length": b.length }); return res.end(b); } // the header always says JPEG: the app must look at the bytes
     if (state.refuseKey) return json(401, { error: "This API key is not valid.", code: "INVALID_API_KEY" });
     if (p === "/account") return state.noAccount ? json(500, { error: "No answer.", code: "INTERNAL_ERROR" }) : json(200, { credits: state.credits, scope: "key" });
-    if (req.method === "POST" && p === "/images") { uploads++; return json(201, { id: `img_${uploads}`, expiresAt: new Date(Date.now() + 864e5).toISOString() }); }
+    if (req.method === "POST" && p === "/images") { if (state.uploadMs) await new Promise((r) => setTimeout(r, state.uploadMs)); uploads++; return json(201, { id: `img_${uploads}`, expiresAt: new Date(Date.now() + 864e5).toISOString() }); }
     if (req.method === "POST" && p === "/tryons") {
       const key = req.headers["idempotency-key"], text = body.toString();
       const post = { at: Date.now(), key, body: text, status: 0 };
@@ -56,6 +59,7 @@ async function startFake(settings = {}, port = 0) {
       if (state.busy > 0) { state.busy--; return no(429, "RATE_LIMITED", { "retry-after": String(state.retryAfter) }); }
       if (state.down) return no(state.down, state.down === 502 ? "START_FAILED" : "UNAVAILABLE");
       if (state.rejectPhoto) return no(422, "PERSON_PHOTO_REJECTED");
+      if (state.broke) return no(402, "INSUFFICIENT_CREDITS");
       let job = [...jobs.values()].find((j) => j.key === key);
       if (!job) {
         if (state.credits - [...jobs.values()].filter((j) => !j.ended).length <= 0) return no(402, "INSUFFICIENT_CREDITS");
@@ -64,6 +68,7 @@ async function startFake(settings = {}, port = 0) {
         starts.push(post);
       }
       post.status = 202;
+      if (state.silent) return state.silent === "cut" ? req.socket.destroy() : undefined;
       return json(202, { id: job.id, status: "pending", pollUrl: `/api/v1/tryons/${job.id}` });
     }
     const job = jobs.get(p.replace("/tryons/", ""));

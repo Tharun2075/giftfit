@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { COPY, type Mode } from "@/lib/mode-copy";
 import { showMode } from "./giftMode";
 
-type Row = { seq: number; at: number; mode: string; gift_id?: string | null; method: string; path: string; idempotency_key: string | null; attempt: number; status: number | null; code: string | null; ms: number; consent: number | null; note: string | null };
+type Row = { seq: number; at: number; mode: string; gift_id?: string | null; method: string; path: string; idempotency_key: string | null; attempt: number; status: number | null; code: string | null; ms: number | null; consent: number | null; note: string | null };
 
 export function LogTable() {
   const [data, setData] = useState<{ mode: Mode; scope: string; rows: Row[]; review: { id: string; state: string; needs_review: string }[] } | null>(null);
@@ -61,7 +61,7 @@ export function LogTable() {
                 <td className="mono">{r.method} {r.path.replace(/\/tryons\/.+/, "/tryons/{id}")}</td>
                 <td className="mono">{r.idempotency_key ?? "-"}</td>
                 <td>{r.attempt > 1 ? <strong className="warn">retry {r.attempt - 1}</strong> : r.attempt}</td>
-                <td className={r.status && r.status < 300 ? "ok" : "error"}>{r.status ?? "net"}</td>
+                <td className={r.status && r.status < 300 ? "ok" : "error"}>{r.status ?? (r.code === "NO_ANSWER" ? "-" : "net")}</td>
                 <td className="mono">{r.code ?? ""}</td>
                 <td>{r.consent === null ? "" : r.consent ? "true" : "false"}</td>
                 <td>{r.ms}</td>

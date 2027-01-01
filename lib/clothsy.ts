@@ -89,14 +89,23 @@ function loggingFetch(ctx: Ctx, base: typeof fetch, logPath?: string): typeof fe
       // No place for a retry: Clothsy's own refusal stands, or a dead service would look like a queue.
       return Response.json({ error: refused ? "The service refused this start." : "Waiting for a free place.", code: refused ?? "WAITING_TURN" }, { status: 409 });
     const t0 = now();
+    let row: bigint | undefined;
+    const log = async (status: number | null, code: string | null, ms: number | null, text: string | null) => {
+      if (row !== undefined) return void (await run("UPDATE request_log SET status=?, code=?, ms=?, note=? WHERE seq=?", [status, code, ms, text, row]));
+      const r = await run(
+        "INSERT INTO request_log(at,mode,gift_id,method,path,idempotency_key,attempt,status,code,ms,consent,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        [t0, ctx.mode, ctx.giftId ?? null, method, p, key, attempt, status, code, ms, consent, text],
+      );
+      row = r.lastInsertRowid;
+    };
+    // A live start is written down before it leaves. If this server is killed while it is on its way,
+    // the row stays without an answer, and nobody can later say that no credit was used.
+    if (ctx.mode === "live" && method === "POST" && p === "/tryons") await log(null, "NO_ANSWER", null, note);
     let res: Response;
     try {
       res = await base(input as string, init);
     } catch (e) {
-      await run(
-        "INSERT INTO request_log(at,mode,gift_id,method,path,idempotency_key,attempt,status,code,ms,consent,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-        [t0, ctx.mode, ctx.giftId ?? null, method, p, key, attempt, null, "NETWORK_ERROR", now() - t0, consent, scrubUrls(String(e)).slice(0, 200)],
-      );
+      await log(null, "NETWORK_ERROR", now() - t0, scrubUrls(String(e)).slice(0, 200));
       throw e;
     }
     let code: string | null = null;
@@ -111,10 +120,7 @@ function loggingFetch(ctx: Ctx, base: typeof fetch, logPath?: string): typeof fe
     }
     refused = code === "UNAVAILABLE" || code === "START_FAILED" ? code : null;
     const ra = res.headers.get("retry-after");
-    await run(
-      "INSERT INTO request_log(at,mode,gift_id,method,path,idempotency_key,attempt,status,code,ms,consent,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-      [t0, ctx.mode, ctx.giftId ?? null, method, p, key, attempt, res.status, code, now() - t0, consent, ra ? `${note ?? ""} retry-after=${ra}s`.trim() : note],
-    );
+    await log(res.status, code, now() - t0, ra ? `${note ?? ""} retry-after=${ra}s`.trim() : note);
     return res;
   }) as typeof fetch;
 }
