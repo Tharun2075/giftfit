@@ -1,5 +1,5 @@
 "use client";
-import { COPY } from "@/lib/mode-copy";
+import { AFTER_LIVE, COPY, LIVE_FAILED, OFF_NOTICE } from "@/lib/mode-copy";
 import { useState } from "react";
 import { usePoll } from "./usePoll";
 import { ProgressStrip } from "./ProgressStrip";
@@ -31,6 +31,7 @@ export function GiftWatch({ token }: { token: string }) {
     );
   return (
     <div className="stack" data-testid="giver-watch" data-state={gift.state}>
+      {gift.modeNote && <p className="sample-notice" data-testid="mode-note">{OFF_NOTICE[gift.modeNote]}</p>}
       {n > 0 && <p className="note">Your gift for {name}: {gift.shortlist.map((g) => g.title).join(", ")}</p>}
       {gift.state === "created" && (
         <div className="card stack">
@@ -45,7 +46,8 @@ export function GiftWatch({ token }: { token: string }) {
       )}
       {gift.state === "consented" && <div className="card"><h2>{name} said yes</h2><p className="muted">Waiting for {name}&apos;s selfie...</p></div>}
       {gift.state === "fitting" && <ProgressStrip gift={gift} skew={skew.current} who={name} />}
-      {gift.state === "rejected" && <div className="card"><h2>{name} is retaking the photo</h2><p className="muted">{copy.retake}</p></div>}
+      {gift.liveFailed && <div className="card" data-testid="live-failed"><h2>{LIVE_FAILED.title}</h2><p className="muted">{LIVE_FAILED.why[gift.liveFailed]} {LIVE_FAILED.giver(name)}</p></div>}
+      {gift.state === "rejected" && !gift.liveFailed && <div className="card"><h2>{name} is retaking the photo</h2><p className="muted">{copy.retake}</p></div>}
       {gift.state === "done" && (
         <div className="stack">
           <h2>{picked ? `${name} picked the ${picked.garment.title.toLowerCase()}` : gift.pick === "none" ? `${name} passed on these` : copy.doneFor(name, done.length)}</h2>
@@ -60,7 +62,7 @@ export function GiftWatch({ token }: { token: string }) {
               </div>
             ))}
           </div>
-          {missed.map((f) => <p key={f.idx} className="note">{copy.missed(f.garment.title.toLowerCase())}.{copy.noCredit}</p>)}
+          {missed.map((f) => <p key={f.idx} className="note">{copy.missed(f.garment.title.toLowerCase())}.{f.noCredit ? copy.noCredit : ""}</p>)}
           {picked && (
             <div className="row">
               <button className={wrapped === picked.idx ? "btn secondary" : "btn"} aria-disabled={wrapped === picked.idx} onClick={() => setWrapped(picked.idx)} data-testid="wrap">
@@ -75,7 +77,7 @@ export function GiftWatch({ token }: { token: string }) {
         </div>
       )}
       {gift.state === "declined" && <div className="card"><h2>{name} passed on this one</h2><p className="muted">You could pick something else.</p></div>}
-      {gift.state === "expired" && <div className="card" data-testid="expired"><h2>{gift.erased ? copy.giverErased.title : "This fitting has expired"}</h2><p className="muted">{gift.erased ? copy.giverErased.text(name) : copy.giverExpired}</p></div>}
+      {gift.state === "expired" && <div className="card" data-testid="expired"><h2>{gift.erased ? copy.giverErased.title : "This fitting has expired"}</h2><p className="muted">{gift.erased ? copy.giverErased.text(name) : copy.giverExpired}{gift.mode === "mock" && gift.livePhoto ? ` ${AFTER_LIVE.giver}` : ""}</p></div>}
       {gift.state !== "created" && <p className="note"><a href={`/log?token=${token}`}>Request log for this gift</a></p>}
     </div>
   );

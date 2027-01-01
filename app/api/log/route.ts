@@ -25,7 +25,7 @@ export async function GET(req: Request) {
     const g = await byAnyToken(t);
     if (!g) return notFound();
     const rows = await all(`SELECT ${COLS} FROM request_log WHERE gift_id=? ORDER BY seq DESC LIMIT 300`, [g.id]);
-    return Response.json({ mode: mode(), scope: "gift", rows, review: [] }, { headers: noStore });
+    return Response.json({ mode: g.mode, scope: "gift", rows, review: [] }, { headers: noStore });
   }
   if (!isAdmin(req)) return notFound();
   const rows = await all(`SELECT ${COLS}, gift_id FROM request_log ORDER BY seq DESC LIMIT 300`);

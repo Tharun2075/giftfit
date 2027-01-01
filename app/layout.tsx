@@ -1,8 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
 import Link from "next/link";
-import { connection } from "next/server";
-import { mode } from "@/lib/clothsy";
+import { headers } from "next/headers";
+import { pageMode } from "@/lib/live";
+import { FooterMode } from "@/components/ModeText";
 import { COPY } from "@/lib/mode-copy";
 import "./globals.css";
 
@@ -10,15 +11,15 @@ const display = Instrument_Serif({ weight: "400", subsets: ["latin"], variable: 
 const body = Geist({ subsets: ["latin"], variable: "--font-body" });
 const mono = Geist_Mono({ subsets: ["latin"], variable: "--font-mono" });
 
-// connection(): read the mode when a page is asked for, not when the app was built.
+// headers(): read the mode when a page is asked for, not when the app was built.
+const modeNow = async () => (await pageMode(await headers(), 3)).mode;
 export async function generateMetadata(): Promise<Metadata> {
-  await connection();
-  return { title: "Giftfit", description: COPY[mode()].site };
+  return { title: "Giftfit", description: COPY[await modeNow()].site };
 }
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#FAF6F1" };
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  await connection();
+  const page = await modeNow();
   return (
     // App is light only (dark mode is in the cut list; it stays in BRAND.lock).
     <html lang="en" data-theme="light" className={`${display.variable} ${body.variable} ${mono.variable}`}>
@@ -43,7 +44,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
               <a href="https://www.pexels.com/photo/modern-black-leather-jacket-on-white-background-6044143/">Skylar Kang</a>,{" "}
               <a href="https://www.pexels.com/photo/red-t-shirt-on-gray-background-19895960/">Marcelo Verfe</a>, all via Pexels.
             </p>
-            <p data-testid="footer-mode">{COPY[mode()].footer}</p>
+            <FooterMode page={page} />
             <p>
               Your photo, your choice: say no before you send a photo, delete your results from your gift page, or write to the
               grievance and erasure contact at <span className="mono">info@thatched.ai</span>.

@@ -32,7 +32,8 @@ const SCHEMA = [
     updated_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL,
     mode TEXT NOT NULL DEFAULT 'mock',
-    mode_note TEXT
+    mode_note TEXT,
+    live_photo_at INTEGER
   )`,
   // One fitting = one Clothsy try-on (one garment, one Idempotency-Key, at most one credit).
   `CREATE TABLE IF NOT EXISTS fittings (
@@ -80,9 +81,9 @@ const SCHEMA = [
     PRIMARY KEY (garment_id, mode)
   )`,
   // Live mode only. live_starts: one row per live try-on we set out to start (for the daily and the
-  // per-visitor limit; visitor is a keyed hash, dropped after 24 h). live_posts: when each POST
+  // per-visitor limit; visitor is a keyed hash, dropped after 24 h; ended_at: when we saw it end). live_posts: when each POST
   // /tryons left, for the 12-a-minute rule. live_state: credits last read, and "live is off".
-  `CREATE TABLE IF NOT EXISTS live_starts (key TEXT PRIMARY KEY, at INTEGER NOT NULL, visitor TEXT)`,
+  `CREATE TABLE IF NOT EXISTS live_starts (key TEXT PRIMARY KEY, at INTEGER NOT NULL, visitor TEXT, ended_at INTEGER)`,
   `CREATE TABLE IF NOT EXISTS live_posts (at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS live_state (k TEXT PRIMARY KEY, v TEXT, at INTEGER NOT NULL)`,
   // Mock Clothsy side (only filled by gifts in mock mode). It plays the vendor's storage,
@@ -149,6 +150,7 @@ async function addGiftMode(c: Client) {
       [
         "ALTER TABLE gifts ADD COLUMN mode TEXT NOT NULL DEFAULT 'mock'",
         "ALTER TABLE gifts ADD COLUMN mode_note TEXT",
+        "ALTER TABLE gifts ADD COLUMN live_photo_at INTEGER",
         "UPDATE gifts SET mode=COALESCE((SELECT mode FROM request_log r WHERE r.gift_id=gifts.id ORDER BY seq DESC LIMIT 1),'mock')",
         `UPDATE gifts SET state='created', version=version+1, consent_at=NULL, consent_adult=NULL, consent_device=NULL
          WHERE state='consented' AND NOT EXISTS (SELECT 1 FROM request_log r WHERE r.gift_id=gifts.id)`,

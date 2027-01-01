@@ -3,6 +3,7 @@ import { Clothsy, ClothsyError } from "clothsy-ai";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { one, run } from "./db";
+import { now } from "./clock";
 import { mockFetch } from "./mock-clothsy";
 import type { Garment } from "./garments";
 
@@ -28,10 +29,10 @@ type Ctx = { mode: Mode; giftId?: string; garment?: boolean; attempt?: number; t
 // and Clothsy when it arrives.
 const START_WINDOW_MS = 62_000;
 async function startPlace(): Promise<boolean> {
-  const now = Date.now();
+  const t = now();
   const v = (process.env.LIVE_STARTS_PER_MINUTE ?? "").trim();
   const limit = /^[1-9]\d*$/.test(v) ? Number(v) : 12;
-  const r = await run("INSERT INTO live_posts(at) SELECT ? WHERE (SELECT COUNT(*) FROM live_posts WHERE at>?) < ?", [now, now - START_WINDOW_MS, limit]);
+  const r = await run("INSERT INTO live_posts(at) SELECT ? WHERE (SELECT COUNT(*) FROM live_posts WHERE at>?) < ?", [t, t - START_WINDOW_MS, limit]);
   return r.rowsAffected === 1;
 }
 
@@ -39,7 +40,7 @@ async function startPlace(): Promise<boolean> {
 export async function mayStart(idempotencyKey: string): Promise<boolean> {
   return !!(await one(
     "SELECT 1 FROM fittings f JOIN gifts g ON g.id=f.gift_id AND g.attempt=f.attempt WHERE f.idempotency_key=? AND f.state='fitting' AND g.state='fitting' AND g.expires_at>?",
-    [idempotencyKey, Date.now()],
+    [idempotencyKey, now()],
   ));
 }
 
@@ -51,7 +52,7 @@ async function giftClosed(ctx: Ctx, method: string, p: string, key: string | nul
   if (method !== "POST") return false;
   if (p.startsWith("/tryons")) return !(await mayStart(key ?? ""));
   if (p === "/images" && !ctx.garment)
-    return !(await one("SELECT 1 FROM gifts WHERE id=? AND attempt=? AND state='fitting' AND expires_at>?", [ctx.giftId ?? "", ctx.attempt ?? -1, Date.now()]));
+    return !(await one("SELECT 1 FROM gifts WHERE id=? AND attempt=? AND state='fitting' AND expires_at>?", [ctx.giftId ?? "", ctx.attempt ?? -1, now()]));
   return false;
 }
 
@@ -85,14 +86,14 @@ function loggingFetch(ctx: Ctx, base: typeof fetch, logPath?: string): typeof fe
     if (await giftClosed(ctx, method, p, key)) return Response.json({ error: "This gift is closed.", code: "GIFT_CLOSED" }, { status: 409 });
     if (ctx.mode === "live" && method === "POST" && p === "/tryons" && !(await startPlace()))
       return Response.json({ error: "Waiting for a free place.", code: "WAITING_TURN" }, { status: 409 });
-    const t0 = Date.now();
+    const t0 = now();
     let res: Response;
     try {
       res = await base(input as string, init);
     } catch (e) {
       await run(
         "INSERT INTO request_log(at,mode,gift_id,method,path,idempotency_key,attempt,status,code,ms,consent,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-        [t0, ctx.mode, ctx.giftId ?? null, method, p, key, attempt, null, "NETWORK_ERROR", Date.now() - t0, consent, scrubUrls(String(e)).slice(0, 200)],
+        [t0, ctx.mode, ctx.giftId ?? null, method, p, key, attempt, null, "NETWORK_ERROR", now() - t0, consent, scrubUrls(String(e)).slice(0, 200)],
       );
       throw e;
     }
@@ -109,7 +110,7 @@ function loggingFetch(ctx: Ctx, base: typeof fetch, logPath?: string): typeof fe
     const ra = res.headers.get("retry-after");
     await run(
       "INSERT INTO request_log(at,mode,gift_id,method,path,idempotency_key,attempt,status,code,ms,consent,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-      [t0, ctx.mode, ctx.giftId ?? null, method, p, key, attempt, res.status, code, Date.now() - t0, consent, ra ? `${note ?? ""} retry-after=${ra}s`.trim() : note],
+      [t0, ctx.mode, ctx.giftId ?? null, method, p, key, attempt, res.status, code, now() - t0, consent, ra ? `${note ?? ""} retry-after=${ra}s`.trim() : note],
     );
     return res;
   }) as typeof fetch;
@@ -133,7 +134,7 @@ export async function garmentImageId(g: Garment, ctx: Ctx): Promise<string> {
     "SELECT image_id, expires_at FROM garment_uploads WHERE garment_id=? AND mode=?",
     [g.id, m],
   );
-  if (hit && Number(hit.expires_at) > Date.now() + 60_000) return hit.image_id;
+  if (hit && Number(hit.expires_at) > now() + 60_000) return hit.image_id;
   const bytes = await readFile(path.join(process.cwd(), "public", g.image));
   const up = await client({ ...ctx, garment: true }).images.upload(new Uint8Array(bytes), { contentType: "image/jpeg", filename: `${g.id}.jpg` });
   const exp = Date.parse(up.expiresAt) - 3600_000;
@@ -169,7 +170,7 @@ export async function resultBytes(resultUrl: string, ctx: Ctx): Promise<Buffer> 
   if (Number(r.headers.get("content-length") ?? 0) > MAX_RESULT_BYTES) throw new Error("result download failed: too large");
   const parts: Uint8Array[] = [];
   let size = 0;
-  for await (const chunk of (r.body ?? []) as AsyncIterable<Uint8Array>) {
+  for await (const chunk of (r.body ?? []) as unknown as AsyncIterable<Uint8Array>) {
     size += chunk.length;
     if (size > MAX_RESULT_BYTES) throw new Error("result download failed: too large"); // leaving the loop cancels the rest
     parts.push(chunk);

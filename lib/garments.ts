@@ -10,6 +10,9 @@ export type Garment = {
   care: string;
   sizes: string;
   image: string; // public path
+  /** false: not offered for live try-ons, sample mode only. Take the two fields off the piece to offer it again. */
+  live?: false;
+  liveWhy?: string;
 };
 
 export const GARMENTS: Garment[] = [
@@ -18,9 +21,12 @@ export const GARMENTS: Garment[] = [
   { id: "grey-linen-henley", title: "Grey slub linen short-sleeve notch-neck tunic top", price: "₹1,890", fabric: "Slub linen, side slits", fit: "Regular, short sleeve, notch neck", care: "Cold wash, dry in shade", sizes: "S-XXL", image: "/garments/grey-linen-henley.jpg" },
   { id: "tan-overshirt", title: "Tan overshirt with chest pockets", price: "₹3,490", fabric: "Diagonal weave, dark buttons", fit: "Button front, two chest pockets, sleeves shown rolled up", care: "Follow the care label", sizes: "S-XXL", image: "/garments/tan-overshirt.jpg" },
   { id: "leather-jacket", title: "Black leather zip-front moto jacket", price: "₹8,990", fabric: "Soft lambskin leather", fit: "Fitted, hip length, zip front", care: "Leather specialist clean", sizes: "XS-XL", image: "/garments/leather-jacket.jpg" },
-  { id: "burgundy-wrap-top", title: "Burgundy short-sleeve draped wrap-front dress", price: "₹2,990", fabric: "Viscose crepe, draped front", fit: "Relaxed, wrap front, short sleeve", care: "Hand wash cold", sizes: "XS-XL", image: "/garments/burgundy-wrap-top.jpg" },
+  { id: "burgundy-wrap-top", title: "Burgundy short-sleeve draped wrap-front dress", price: "₹2,990", fabric: "Viscose crepe, draped front", fit: "Relaxed, wrap front, short sleeve", care: "Hand wash cold", sizes: "XS-XL", image: "/garments/burgundy-wrap-top.jpg", live: false, liveWhy: "The real result of 1 January 2027 lost the wrap and looked like a plain V-neck." },
 ];
 
 export function garmentById(id: string): Garment | undefined {
   return GARMENTS.find((g) => g.id === id);
 }
+
+/** What a giver can pick from in this mode. */
+export const offered = (mode: "mock" | "live"): Garment[] => GARMENTS.filter((g) => mode === "mock" || g.live !== false);

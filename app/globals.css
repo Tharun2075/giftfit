@@ -58,6 +58,7 @@ input[type="text"] { width: 100%; padding: 12px; border: 1px solid var(--line); 
 .bar { height: 6px; background: var(--tint); margin: 0 16px; border-radius: 3px; overflow: hidden; }
 .bar > i { display: block; height: 100%; background: var(--accent); transition: width 0.9s linear; }
 .steps { display: flex; gap: 6px; padding: 10px 16px; font-size: 0.8rem; flex-wrap: wrap; }
+.strip-slow { margin: 0; padding: 0 16px 10px; }
 .steps span { padding: 3px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
 .steps span.on { background: var(--highlight); color: var(--ink); border-color: var(--highlight); }
 .steps span.done { color: var(--success); border-color: var(--success); }

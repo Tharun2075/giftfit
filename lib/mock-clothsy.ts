@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { one, run } from "./db";
 import { paperDoll } from "./sticker";
+import { now } from "./clock";
 
 // In-process stand-in for https://api.clothsyai.fabricvton.com/api/v1, shaped to
 // the published docs (2026-12-14): POST /images (multipart `file`, 201 {id, expiresAt}),
@@ -116,16 +117,16 @@ export async function mockFetch(input: string | URL | Request, init: RequestInit
     if (!isImage(bytes)) return err("UNSUPPORTED_IMAGE");
     const id = "img_mock_" + randomUUID().replace(/-/g, "");
     if (ctx.garment) {
-      await run("INSERT INTO mock_uploads(id,kind,created_at,bytes) VALUES(?,'garment',?,?)", [id, Date.now(), bytes]);
+      await run("INSERT INTO mock_uploads(id,kind,created_at,bytes) VALUES(?,'garment',?,?)", [id, now(), bytes]);
     } else {
       // Stored only if the gift is still fitting: a photo can never land after the gift closed.
       const r = await run(
         "INSERT INTO mock_uploads(id,kind,gift_id,created_at,bytes) SELECT ?,'person',id,?,? FROM gifts WHERE id=? AND state='fitting'",
-        [id, Date.now(), bytes, ctx.giftId ?? ""],
+        [id, now(), bytes, ctx.giftId ?? ""],
       );
       if (r.rowsAffected !== 1) return err("IMAGE_REJECTED");
     }
-    return Response.json({ id, expiresAt: new Date(Date.now() + 864e5).toISOString() }, { status: 201 });
+    return Response.json({ id, expiresAt: new Date(now() + 864e5).toISOString() }, { status: 201 });
   }
 
   if (method === "POST" && path === "/tryons") {
@@ -153,7 +154,7 @@ export async function mockFetch(input: string | URL | Request, init: RequestInit
     const id = randomUUID();
     await run(
       "INSERT INTO mock_jobs(id,idempotency_key,person_image_id,garment_image_id,title,status,created_at) VALUES(?,?,?,?,?,?,?)",
-      [id, key, person, garment, String(body.title || ""), "pending", Date.now()],
+      [id, key, person, garment, String(body.title || ""), "pending", now()],
     );
     return Response.json({ id, status: "pending", pollUrl: `/api/v1/tryons/${id}` }, { status: 202 });
   }
@@ -167,7 +168,7 @@ export async function mockFetch(input: string | URL | Request, init: RequestInit
       [m[1]],
     );
     if (!job) return err("NOT_FOUND");
-    if (job.status === "pending" && Date.now() - Number(job.created_at) >= latency() + Number(job.before) * STAGGER_MS) {
+    if (job.status === "pending" && now() - Number(job.created_at) >= latency() + Number(job.before) * STAGGER_MS) {
       // Charge exactly once, when the try-on finishes.
       const upd = await run("UPDATE mock_jobs SET status='success', charged=1 WHERE id=? AND status='pending'", [job.id]);
       if (upd.rowsAffected === 1) await setConfig("credits", String((await mockCredits()) - 1));

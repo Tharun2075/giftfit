@@ -26,6 +26,7 @@ type Copy = {
   garmentNo: string;
   noStart: string;
   noFinish: string;
+  noResult: string; // the service never finished it
   pieceNo: string;
   notice?: string; // first thing on the home page and /demo, before any picture
   footer: string;
@@ -47,9 +48,12 @@ type Copy = {
   giverExpired: string;
   giverKept: string; // under the finished pictures on the giver's page
   waiting: (n: number, who: string) => string;
-  /** ready: pieces finished so far. mock: name only what has really happened; the last one is now. */
+  /** ready: pieces finished so far. Name only what has really happened; the last one is now. */
   steps: (ready: number, n: number) => string[];
   working: string;
+  turn: string; // a piece held back until a start is free (live only)
+  /** After this many seconds the wait says more. The newest line that applies is shown. */
+  slow: [number, string][];
   speed: string;
   noCredit: string; // after a try-on that did not work
   resultOn: (name: string) => string;
@@ -57,14 +61,15 @@ type Copy = {
   doneFor: (name: string, done: number) => string;
   /** Recipient's heading when the gift is one piece. */
   doneYou: (garment: string) => string;
-  caption: string; // also burned into the picture
-  file: string; // name of a saved picture
+  caption: string; // beside the picture; a sample also has it in the picture itself
+  file: string; // name of a saved picture; the server adds the ending that fits its type
   alt: (name: string, garment: string) => string;
 };
 
-// Live photo lines. Sources, read 2026-12-22: clothsyai.fabricvton.com/tos section 5 "Images kept for
-// review" (90 days, quality checks, AI training from 22 December 2026) and /docs/api/images "Privacy
-// and deletion" (uploads: at the latest 35 days). The terms changed that same day: read them again before going live.
+// Live photo lines. Sources, read 2027-01-01: clothsyai.fabricvton.com/tos section 5 "Images kept for
+// review" (90 days, quality checks, AI training from 22 December 2026; failed and refused try-ons
+// included) and /docs/api/images "Privacy and deletion" ("deleted automatically within 2 days of upload").
+// Both pages changed within two weeks: read them again before each release.
 const ASK = "To ask for earlier deletion, write to info@thatched.ai."; // the contact in app/layout.tsx
 
 export const COPY: Record<Mode, Copy> = {
@@ -85,14 +90,15 @@ export const COPY: Record<Mode, Copy> = {
     garmentNo: "This garment can't be tried on virtually.",
     noStart: "This try-on could not start.",
     noFinish: "That try-on did not finish. Try another photo.",
+    noResult: "Clothsy AI did not finish this try-on.",
     pieceNo: "This piece could not be tried on.",
     footer: "Try-on by Clothsy AI. Every result is AI-generated: fit, colour and drape may differ from the real garment.",
     log: "Every call Giftfit makes to the Clothsy AI API, retries included. Same Idempotency-Key on a retry means one try-on and at most one credit.",
     how: (n) => `You take one selfie; an AI makes a try-on preview${n > 1 ? " of each piece" : ""}.`,
     retention: () => [
       "Your selfie goes only to the try-on service (Clothsy AI). Giftfit does not store it, and the giver never sees it.",
-      "Clothsy AI keeps your photo, the product image and the try-on results for 90 days, then deletes them. In that time it uses them to check quality and to train its AI. Deleting them does not undo that training.",
-      "If no try-on starts, Clothsy AI deletes the uploaded photo within 35 days.",
+      "Clothsy AI keeps your photo, the product image and the try-on results for 90 days, then deletes them. This also covers a try-on that fails or is refused. In that time it uses them to check quality and to train its AI. Deleting them does not undo that training.",
+      "If no try-on starts, Clothsy AI deletes the uploaded photo within 2 days.",
       "Giftfit keeps the results for 24 hours, then deletes them. You can delete Giftfit's copy sooner.",
       "Giftfit itself never uses your photo for training.",
     ],
@@ -110,8 +116,13 @@ export const COPY: Record<Mode, Copy> = {
     giverExpired: "Giftfit keeps results for 24 hours and links for 7 days. If a photo was sent, Clothsy AI may keep its copies for up to 90 days and use them to train its AI.",
     giverKept: "Giftfit deletes these results 24 hours after they were made. Clothsy AI may keep its copies for up to 90 days.",
     waiting: (n, who) => `Trying ${n > 1 ? `${n} pieces` : "it"} on ${who}`,
-    steps: () => ["Photo received", "Fitting the garments", "Settling the drape", "Adding the AI label"],
+    steps: (ready, n) => ["Photo received", n > 1 ? "Fitting the pieces" : "Fitting the piece", ...(ready > 0 ? [`${ready} of ${n} ready`] : [])],
     working: "fitting...",
+    turn: "waiting its turn",
+    slow: [
+      [30, "This is taking longer than usual."],
+      [60, "This is taking longer than usual. The page keeps checking, so you can leave it open: the pictures appear here when they are ready."],
+    ],
     // Source: clothsyai.fabricvton.com/docs/api, "Most results are ready in under 30 seconds."
     speed: "Clothsy AI says most results are ready in under 30 seconds.",
     noCredit: " No credit was used.",
@@ -119,7 +130,7 @@ export const COPY: Record<Mode, Copy> = {
     doneFor: (name, done) => `${name} tried on ${done > 1 ? `${done} pieces` : "your pick"}`,
     doneYou: (garment) => `You in the ${garment}`,
     caption: "AI try-on - fit, colour and drape may differ",
-    file: "giftfit-ai-try-on.jpg",
+    file: "giftfit-ai-try-on",
     alt: (name, garment) => `AI-generated try-on preview of ${name} wearing the ${garment}. Fit, colour and drape may differ from the real garment.`,
   },
   mock: {
@@ -141,6 +152,7 @@ export const COPY: Record<Mode, Copy> = {
     garmentNo: "No picture can be made from this garment photo.",
     noStart: "The sample picture could not be started.",
     noFinish: "That sample picture did not finish. Try another photo.",
+    noResult: "That sample picture did not finish.",
     pieceNo: "There is no sample picture for this piece.",
     footer: "Sample mode: try-on pictures are made by our stand-in, not by Clothsy AI. They show a garment picture on or beside the photo, not how it would fit.",
     log: "Sample mode: these calls go to our stand-in for the Clothsy AI API, not to Clothsy AI, and no real credit is used. Retries are included. Same Idempotency-Key on a retry means one try-on.",
@@ -164,13 +176,43 @@ export const COPY: Record<Mode, Copy> = {
     waiting: (n) => (n > 1 ? `Making ${n} sample pictures` : "Making a sample picture"),
     steps: (ready, n) => ["Photo received", n > 1 ? "Making the pictures" : "Making the picture", ...(ready > 0 ? [`${ready} of ${n} ready`] : [])],
     working: "making...",
+    turn: "making...",
+    slow: [],
     speed: "The sample pictures appear here when they are ready.",
     noCredit: "",
     resultOn: (name) => `With ${name}'s photo`,
     doneFor: (name, done) => `${name}'s sample ${done > 1 ? "pictures are" : "picture is"} ready`,
     doneYou: () => "Your sample picture is ready",
     caption: "Sample picture, not a real try-on",
-    file: "giftfit-sample-picture.jpg",
+    file: "giftfit-sample-picture",
     alt: (name, garment) => `Sample picture: the ${garment} shown with the photo ${name} sent. Not a real try-on.`,
   },
+};
+
+/** Why a live site is showing samples. First words of the notice on a gift, the home page and /demo. */
+export const OFF_NOTICE = {
+  down: "The live try-on service is not available right now, so these are sample pictures.",
+  used_up: "Today's live try-ons are used up, so these are sample pictures.",
+};
+
+/** The live service failed a gift that had its yes. photoSent: a photo of this gift has gone to Clothsy AI. */
+export const LIVE_FAILED = {
+  title: "The live try-on did not work",
+  why: {
+    down: "The live try-on service is not available right now.",
+    used_up: "Today's live try-ons are used up.",
+  },
+  photo: (photoSent: boolean) => (photoSent ? "You sent a photo to Clothsy AI, and Giftfit did not store it. You would need to take a new one." : "No photo was sent."),
+  noCredit: "No credit was used.",
+  again: "Try again",
+  samples: "See sample pictures instead",
+  samplesNote: "Sample pictures are not real try-ons. You read how they are made first, and nothing happens until you agree.",
+  giver: (name: string) => `${name} can try again or choose sample pictures instead.`,
+};
+
+/** A gift that became a sample gift after its photo had gone to Clothsy AI: that photo is still theirs to delete. */
+export const AFTER_LIVE = {
+  consent: "The photo you sent earlier went to Clothsy AI for the live try-on. It is not used for the sample pictures.",
+  closed: `Giftfit has deleted any sample pictures and any photo its stand-in had. The photo you sent earlier went to Clothsy AI, which may keep it for up to 90 days and use it to train its AI. ${ASK}`,
+  giver: "A photo sent earlier went to Clothsy AI, which may keep it for up to 90 days and use it to train its AI.",
 };

@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { fetchRetry, WAKING } from "./net";
+import { showMode } from "./giftMode";
 
 // Play both parts on one phone: two live pages (giver + recipient) side by side on
 // wide screens, as tabs on a phone. Both keep polling, so the handoff is visible.
@@ -17,6 +18,7 @@ export function DemoMode() {
       const r = await fetchRetry("/api/gifts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ garmentIds: ["white-mandarin-shirt", "tan-overshirt", "grey-linen-henley"], recipientName: "Arjun", giverName: "Maya" }) }, setWaking);
       const j = await r.json();
       if (!r.ok) throw new Error("bad");
+      showMode({ mode: j.mode, note: j.modeNote }); // the notice and footer around the two phones follow this gift
       setPaths({ g: j.giverPath, r: j.recipientPath });
     } catch {
       setErr("We could not reach the demo just now. Please tap Start the demo again.");

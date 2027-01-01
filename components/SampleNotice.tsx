@@ -1,10 +1,9 @@
-import { connection } from "next/server";
-import { mode } from "@/lib/clothsy";
-import { COPY } from "@/lib/mode-copy";
+import { headers } from "next/headers";
+import { pageMode } from "@/lib/live";
+import { ModeNotice } from "./ModeText";
 
-// Server component: says at the top of the page that this is sample mode. Nothing in live mode.
+// Says at the top of the page that new gifts get sample pictures, and why. Nothing while live works.
 export async function SampleNotice() {
-  await connection();
-  const notice = COPY[mode()].notice;
-  return notice ? <p className="sample-notice" data-testid="sample-notice">{notice}</p> : null;
+  const { mode, off } = await pageMode(await headers(), 3);
+  return <ModeNotice page={{ mode, note: off }} />;
 }

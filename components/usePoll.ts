@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GiftView } from "./types";
 import { fetchRetry } from "./net";
+import { showMode } from "./giftMode";
 
 // Both phones poll the same gift. Fast while fitting, slower otherwise; stops when final.
 export function usePoll(kind: "g" | "r", token: string) {
@@ -34,5 +35,10 @@ export function usePoll(kind: "g" | "r", token: string) {
       clearTimeout(t);
     };
   }, [refresh]);
+  const mode = gift?.mode, note = gift?.modeNote ?? null;
+  useEffect(() => {
+    if (mode) showMode({ mode, note });
+    return () => showMode(null);
+  }, [mode, note]);
   return { gift, error, refresh, setGift, skew };
 }

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { usePoll } from "./usePoll";
 import { ProgressStrip } from "./ProgressStrip";
 import { ResultReveal } from "./ResultReveal";
-import { COPY } from "@/lib/mode-copy";
+import { AFTER_LIVE, COPY, LIVE_FAILED, OFF_NOTICE } from "@/lib/mode-copy";
 import { useStepFocus } from "./useStepFocus";
 
 // Shrink to <=1600 px JPEG in the browser: keeps it under 4 MB and drops EXIF/GPS.
@@ -33,6 +33,7 @@ export function RecipientFlow({ token }: { token: string }) {
   const copy = COPY[gift.mode];
   const retention = copy.retention(gift.giverName);
   const done = gift.fittings.filter((f) => f.state === "done");
+  const afterLive = gift.mode === "mock" && gift.livePhoto; // an earlier photo went to Clothsy AI
   const missed = gift.fittings.filter((f) => f.state === "rejected");
 
   async function post(path: string, body?: BodyInit, json = true) {
@@ -71,7 +72,7 @@ export function RecipientFlow({ token }: { token: string }) {
         <div className="card stack" data-testid="unavailable">
           <h2 data-step tabIndex={-1}>{gift.unavailable}</h2>
           <p className="muted">So this gift from {gift.giverName} can&apos;t be {copy.gone} any more.</p>
-          {gift.attempt > 0 && copy.eraseNote && <p className="note">{copy.eraseNote}</p>}
+          {afterLive ? <p className="note">{AFTER_LIVE.giver}</p> : gift.photoSent && copy.eraseNote && <p className="note">{copy.eraseNote}</p>}
           {gift.attempt > 0 ? (
             <button className="btn block" disabled={busy} onClick={() => post("erase")} data-testid="erase">{copy.eraseUnavailable}</button>
           ) : (
@@ -84,9 +85,10 @@ export function RecipientFlow({ token }: { token: string }) {
 
   return (
     <div className="stack" ref={root} data-testid="recipient" data-state={gift.state}>
+      {gift.modeNote && !["declined", "expired"].includes(gift.state) && <p className="sample-notice" data-testid="mode-note">{OFF_NOTICE[gift.modeNote]}</p>}
       {gift.state === "created" && (
         <div className="stack">
-          <h1 style={{ fontSize: "2.4rem" }}>{gift.giverName} picked {n > 1 ? `${n} pieces` : "something"} for you</h1>
+          <h1 data-step tabIndex={-1} style={{ fontSize: "2.4rem" }}>{gift.giverName} picked {n > 1 ? `${n} pieces` : "something"} for you</h1>
           <div className={n > 1 ? "grid" : ""}>
             {gift.shortlist.map((sg) => (
               <div className="card side" key={sg.id} style={{ gridTemplateColumns: n > 1 ? "1fr" : "1fr 2fr" }}>
@@ -100,8 +102,8 @@ export function RecipientFlow({ token }: { token: string }) {
           </div>
           <div className="card stack">
             <p>{copy.invite(n, gift.giverName)} {copy.how(n)} You pick a favourite, and {gift.giverName} sees the results and your pick.</p>
-            <ul className="retention" data-testid="retention">{retention.map((l) => <li key={l}>{l}</li>)}</ul>
-            <button className="btn block" disabled={busy} onClick={() => post("consent", JSON.stringify({ consent: true, adult: true }))} data-testid="consent">
+            <ul className="retention" data-testid="retention">{retention.map((l) => <li key={l}>{l}</li>)}{afterLive && <li>{AFTER_LIVE.consent}</li>}</ul>
+            <button className="btn block" disabled={busy} onClick={() => post("consent", JSON.stringify({ consent: true, adult: true, mode: gift.mode }))} data-testid="consent">
               {copy.agree(n)}
             </button>
             <button className="btn quiet block" disabled={busy} onClick={() => post("decline")} data-testid="decline">No thanks</button>
@@ -110,12 +112,25 @@ export function RecipientFlow({ token }: { token: string }) {
         </div>
       )}
 
-      {(gift.state === "consented" || gift.state === "rejected") && (
+      {gift.liveFailed && (
+        <div className="card stack" data-testid="live-failed">
+          <h2 data-step tabIndex={-1}>{LIVE_FAILED.title}</h2>
+          <p>{LIVE_FAILED.why[gift.liveFailed]} {LIVE_FAILED.photo(gift.photoSent)}{gift.noCredit ? ` ${LIVE_FAILED.noCredit}` : ""}</p>
+          <div className="row">
+            <button className="btn" disabled={busy} onClick={() => post("retry")} data-testid="live-retry">{LIVE_FAILED.again}</button>
+            <button className="btn secondary" disabled={busy} onClick={() => post("samples")} data-testid="live-samples">{LIVE_FAILED.samples}</button>
+          </div>
+          <p className="note">{LIVE_FAILED.samplesNote}</p>
+          <button className="btn quiet" disabled={busy} onClick={() => post("decline")}>Changed my mind, no thanks</button>
+        </div>
+      )}
+
+      {(gift.state === "consented" || (gift.state === "rejected" && !gift.liveFailed)) && (
         <div className="stack">
           <h2 data-step tabIndex={-1}>{gift.state === "rejected" ? "Let's try another photo" : "Now a selfie"}</h2>
           {gift.state === "rejected" && (
             <p className="alert" role="alert" data-testid="retake">
-              {gift.rejectReason}{gift.rejectCode === "FITTING_TIMED_OUT" ? "" : copy.noCredit} Stand back so your upper body shows, face the camera, just you in the frame.
+              {gift.rejectReason}{gift.noCredit ? copy.noCredit : ""} Stand back so your upper body shows, face the camera, just you in the frame.
             </p>
           )}
           <div className="card stack">
@@ -155,15 +170,15 @@ export function RecipientFlow({ token }: { token: string }) {
               </div>
             ))}
           </div>
-          {missed.map((f) => <p key={f.idx} className="note" data-testid="missed">{copy.missed(f.garment.title.toLowerCase())}: {f.rejectReason}{copy.noCredit}</p>)}
+          {missed.map((f) => <p key={f.idx} className="note" data-testid="missed">{copy.missed(f.garment.title.toLowerCase())}: {f.rejectReason}{f.noCredit ? copy.noCredit : ""}</p>)}
           <button className="btn quiet" disabled={busy} onClick={() => post("pick", JSON.stringify({ pick: "none" }))} data-testid="pick-none">None of these</button>
           <p className="note">{copy.kept}</p>
           <button className="btn quiet" disabled={busy} onClick={() => post("erase")} data-testid="erase">{copy.eraseResults}</button>
         </div>
       )}
 
-      {gift.state === "declined" && <div className="card" data-testid="declined"><h2 data-step tabIndex={-1}>No problem</h2><p className="muted">You passed on this one. {gift.attempt > 0 ? copy.closed : "No photo was taken."}</p></div>}
-      {gift.state === "expired" && <div className="card" data-testid="expired"><h2 data-step tabIndex={-1}>{gift.erased ? "Your results were deleted" : "This fitting has expired"}</h2><p className="muted">{gift.erased ? copy.closed : copy.expired}</p></div>}
+      {gift.state === "declined" && <div className="card" data-testid="declined"><h2 data-step tabIndex={-1}>No problem</h2><p className="muted">You passed on this one. {afterLive ? AFTER_LIVE.closed : gift.photoSent ? copy.closed : "No photo was sent."}</p></div>}
+      {gift.state === "expired" && <div className="card" data-testid="expired"><h2 data-step tabIndex={-1}>{gift.erased ? "Your results were deleted" : "This fitting has expired"}</h2><p className="muted">{afterLive ? AFTER_LIVE.closed : gift.erased ? copy.closed : copy.expired}</p></div>}
       {msg && <p className="error" role="alert" data-testid="msg">{msg}</p>}
     </div>
   );

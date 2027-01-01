@@ -1,13 +1,13 @@
 import { GiverForm } from "@/components/GiverForm";
 import Link from "next/link";
-import { connection } from "next/server";
-import { mode } from "@/lib/clothsy";
+import { headers } from "next/headers";
+import { pageMode } from "@/lib/live";
 import { COPY } from "@/lib/mode-copy";
 import { SampleNotice } from "@/components/SampleNotice";
 
 export default async function Home() {
-  await connection(); // the mode is read when the page is asked for
-  const m = mode(), copy = COPY[m];
+  const { mode: m } = await pageMode(await headers(), 3); // read when the page is asked for
+  const copy = COPY[m];
   return (
     <main className="wrap stack">
       <section className="stack" style={{ marginBottom: 18 }}>

@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { GARMENTS } from "@/lib/garments";
+import { offered } from "@/lib/garments";
 import { COPY, type Mode } from "@/lib/mode-copy";
 import { fetchRetry, WAKING } from "./net";
 
@@ -28,6 +28,10 @@ export function GiverForm({ mode }: { mode: Mode }) {
     }
     const j = await r.json();
     if (!r.ok) {
+      if (j.code === "GARMENT_NOT_LIVE") {
+        setPicked((p) => p.filter((id) => offered("live").some((g) => g.id === id)));
+        router.refresh(); // live is back since this page was opened: show its list and its words
+      }
       setBusy(false);
       return setError(j.error);
     }
@@ -39,7 +43,7 @@ export function GiverForm({ mode }: { mode: Mode }) {
       <h2>1. Shortlist up to 3 pieces</h2>
       <p className="counter" aria-live="polite" data-testid="counter">{picked.length} of 3 picked. {COPY[mode].counter}</p>
       <div className="grid" role="group" aria-label="Garments">
-        {GARMENTS.map((g) => (
+        {offered(mode).map((g) => (
           <button type="button" key={g.id} className="garment" aria-pressed={picked.includes(g.id)} disabled={!picked.includes(g.id) && picked.length >= 3} onClick={() => toggle(g.id)} data-garment={g.id}>
             <img src={g.image} alt="" width={768} height={1024} />
             <div className="t">{g.title}</div>

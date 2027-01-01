@@ -1,20 +1,24 @@
 import { all, one, run } from "@/lib/db";
 import { existsSync, readFileSync } from "node:fs";
+import { fakeService, now, setClock } from "@/lib/clock";
 import { mockCredits, setConfig } from "@/lib/mock-clothsy";
 
-// Test-only hooks. Refused unless GIFTFIT_TEST_HOOKS=1 and not in mock-less live mode.
+// Test-only hooks. Refused unless GIFTFIT_TEST_HOOKS=1, and in live mode also unless Clothsy is a fake on 127.0.0.1.
 export async function POST(req: Request) {
-  if (process.env.GIFTFIT_TEST_HOOKS !== "1" || process.env.CLOTHSY_MODE === "live")
+  if (process.env.GIFTFIT_TEST_HOOKS !== "1" || (process.env.CLOTHSY_MODE === "live" && !fakeService()))
     return Response.json({ code: "NOT_FOUND" }, { status: 404 });
   const b = await req.json();
   switch (b.op) {
+    case "clock": // move the app's clock; does nothing unless Clothsy is a fake on 127.0.0.1
+      setClock(Number(b.offsetMs) || 0);
+      return Response.json({ ok: fakeService(), now: now() });
     case "faults":
       await setConfig("create_faults", JSON.stringify(b.faults ?? []));
       await setConfig("result_faults", JSON.stringify(b.resultFaults ?? []));
       return Response.json({ ok: true });
     case "expire": {
       const col = b.kind === "g" ? "giver_token" : "recipient_token";
-      await run(`UPDATE gifts SET expires_at=? WHERE ${col}=?`, [Date.now() - 1000, b.token]);
+      await run(`UPDATE gifts SET expires_at=? WHERE ${col}=?`, [now() - 1000, b.token]);
       return Response.json({ ok: true });
     }
     case "retire-garment": { // as if the gift's first piece had left the catalogue since

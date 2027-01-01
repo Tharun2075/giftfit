@@ -1,10 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
+import { COPY, type Mode } from "@/lib/mode-copy";
+import { showMode } from "./giftMode";
 
 type Row = { seq: number; at: number; mode: string; gift_id?: string | null; method: string; path: string; idempotency_key: string | null; attempt: number; status: number | null; code: string | null; ms: number; consent: number | null; note: string | null };
 
 export function LogTable() {
-  const [data, setData] = useState<{ mode: string; scope: string; rows: Row[]; review: { id: string; state: string; needs_review: string }[] } | null>(null);
+  const [data, setData] = useState<{ mode: Mode; scope: string; rows: Row[]; review: { id: string; state: string; needs_review: string }[] } | null>(null);
   const [denied, setDenied] = useState(false);
   const [admin, setAdmin] = useState("");
   useEffect(() => {
@@ -19,11 +21,13 @@ export function LogTable() {
       if (!alive) return;
       if (!r.ok) { setDenied(true); return; }
       setDenied(false);
-      setData(await r.json());
+      const d = await r.json();
+      if (d.scope === "gift") showMode({ mode: d.mode, note: null });
+      setData(d);
     };
     load();
     const t = setInterval(load, 3000);
-    return () => { alive = false; clearInterval(t); };
+    return () => { alive = false; clearInterval(t); showMode(null); };
   }, []);
   if (denied)
     return (
@@ -38,7 +42,8 @@ export function LogTable() {
   if (!data) return <p className="muted">Loading...</p>;
   return (
     <div className="stack">
-      <p className="note">Adapter mode: <strong className="mono">{data.mode}</strong>{data.mode === "mock" ? " (in-process stand-in shaped to the published API; swap with CLOTHSY_MODE=live)" : ""}</p>
+      <p className="hero-sub">{COPY[data.mode].log}</p>
+      <p className="note">{data.scope === "gift" ? "This gift" : "This server"}: <strong className="mono">{data.mode}</strong>{data.mode === "mock" ? " (in-process stand-in shaped to the published API)" : ""}</p>
       {data.scope === "all" && <div className="card">
         <strong>Needs review</strong>{" "}
         {data.review.length === 0 ? <span className="ok">✓ none</span> : (
