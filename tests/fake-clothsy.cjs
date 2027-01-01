@@ -32,8 +32,8 @@ const XMP = `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
 
 async function startFake(settings = {}, port = 0) {
   const state = { delayMs: 500, credits: 100, refuseKey: false, noAccount: false, down: 0, busy: 0, retryAfter: 1, fail: "", format: "jpeg", rejectPhoto: false, broke: false, silent: "", uploadMs: 0, ...settings };
-  const result = await sharp({ create: { width: 600, height: 800, channels: 3, background: "#8a8f98" } })
-    .composite([{ input: Buffer.from('<svg width="600" height="800"><circle cx="300" cy="200" r="90" fill="#d9b99b"/><rect x="170" y="310" width="260" height="380" rx="40" fill="#f4f1ea"/><text x="300" y="770" font-size="34" text-anchor="middle" fill="#fff">FAKE CLOTHSY RESULT</text></svg>') }])
+  const result = await sharp({ create: { width: 600, height: 800, channels: 3, background: "#A8A09A" } })
+    .composite([{ input: Buffer.from('<svg width="600" height="800"><circle cx="300" cy="200" r="90" fill="#B8A26A"/><rect x="170" y="310" width="260" height="380" rx="40" fill="#f4f1ea"/><text x="300" y="770" font-size="34" text-anchor="middle" fill="#fff">FAKE CLOTHSY RESULT</text></svg>') }])
     .jpeg({ quality: 88 }).withXmp(XMP).toBuffer();
   const picture = sharp(result).keepMetadata();
   const files = { jpeg: result, png: await picture.clone().png().toBuffer(), webp: await picture.clone().webp().toBuffer(), html: Buffer.from("<!doctype html><p>Not a picture</p>") };

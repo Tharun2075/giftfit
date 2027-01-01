@@ -225,7 +225,7 @@ const T = {
 
   async T24() {
     const fake = await startFake({ down: 503 }), app = await startApp(fake);
-    const red = await drawn("#c02020"), blue = await drawn("#2030c0");
+    const red = await drawn("#9B1C1C"), green = await drawn("#2E6B3F");
     const [a, b] = [await app.gift(), await app.gift()]; // both made while live still looked fine
     const pages = await Promise.all([phone(app, a.recipientPath), phone(app, b.recipientPath)]);
     for (const p of pages) await p.click(tid("consent"));
@@ -252,7 +252,7 @@ const T = {
     await sleep(2500);
     check("T24 Try again when it works asks for a new selfie, and sends nothing before that", fake.uploads === ups && fake.starts.length === 0);
     await app.pass(63 * SEC); // the refused calls filled this minute's start queue
-    await upload(pages[0], blue);
+    await upload(pages[0], green);
     check("T24 and then it finishes live", allLive(await pictures(pages[0])) && fake.starts.length === 3, `${fake.starts.length} starts`);
 
     const before = [fake.uploads, fake.posts.length];
@@ -267,12 +267,13 @@ const T = {
     await sleep(2500);
     const held = await app.call("POST", "/api/test", { op: "photos", kind: "r", token: b.r, marker: "none-such" });
     check("T24 after the yes it waits for a new selfie: the first one is not there and not used", (await app.see(b.r)).state === "consented" && held.fileFound && held.total === 0, `${held.total} photos held`);
-    await upload(pages[1], blue);
+    await upload(pages[1], green);
     const ps = await pictures(pages[1]);
     const pic = Buffer.from(await (await fetch(app.url + (await app.see(b.r)).fittings[0].result.src)).arrayBuffer());
     const px = await sharp(pic).removeAlpha().raw().toBuffer();
-    let R = 0, B = 0; // background pixels of the first (red) and the second (blue) selfie
-    for (let i = 0; i < px.length; i += 3) { if (px[i] > 150 && px[i + 2] < 80 && px[i + 1] < 80) R++; if (px[i + 2] > 150 && px[i] < 80 && px[i + 1] < 80) B++; }
+    let R = 0, B = 0; // background pixels of the first (red) and the second (green) selfie
+    const near = (i, c) => c.every((v, k) => Math.abs(px[i + k] - v) < 25);
+    for (let i = 0; i < px.length; i += 3) { if (near(i, [155, 28, 28])) R++; if (near(i, [46, 107, 63])) B++; }
     check("T24 then three samples made from the new selfie, nothing sent to Clothsy", allSamples(ps) && B > 10000 && R === 0 && fake.uploads === before[0] && fake.posts.length === before[1], `${B} pixels of the new photo, ${R} of the first`);
     await app.stop(); await fake.close();
   },

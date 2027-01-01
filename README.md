@@ -13,6 +13,10 @@
 - **Colour:** small shifts on several pictures (the henley a little bluer, the overshirt a little lighter, the wrap top paler).
 - **What we changed:** the wrap top is not offered in live mode.
 
+![Three real Clothsy AI try-ons of one gift, next to the garment photos](docs/live-try-ons.jpg)
+
+*Real Clothsy AI results from one gift, 1 January 2027, on a local server with a real key. The person is AI-generated. The seconds are the measured ones.*
+
 This is a small sample, from one day, with AI-made people only. It says nothing about fit, size or accuracy in general.
 
 **Giftfit is a gifting app written for the Clothsy AI virtual try-on API** (HackTheFashion Global'26, track: Try-On Commerce). The giver shortlists up to three pieces and sends a link. The recipient says yes on their own phone (18+), takes one selfie, and sees every piece in a picture of themselves. They tap a favourite, and the giver sees the try-ons and the pick before paying. The giver gets an answer from the person who will wear it. The giver sees the finished try-on pictures, never the selfie file.
@@ -76,7 +80,13 @@ In mock mode the "Clothsy AI API" column is a stand-in inside our own server, so
 
 ![Recipient wait strip: three pieces fitting side by side](docs/recipient-wait.png)
 
-![The try-ons and the pick on both phones](docs/result-both-phones.png)
+The pick on both phones, live mode, the same real gift:
+
+![Live mode: the pick on the recipient's phone and on the giver's phone](docs/live-pick-both-phones.jpg)
+
+The same step in sample mode, which the hosted demo runs today:
+
+![Sample mode: the pick on both phones, each picture labelled as a sample](docs/result-both-phones.png)
 
 A gift costs **1 to 3 Clothsy try-ons** (one per shortlisted piece). Rejected photos and rejected garments cost nothing, and a retry on the same Idempotency-Key is charged once.
 
