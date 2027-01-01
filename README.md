@@ -228,7 +228,7 @@ T21 to T29, R1 to R11, D1 to D3, H1, H2 and Q1 to Q6 run the live mode against `
 | R1 | The database is lost twice in one day: the day's 10 try-ons are still the limit. A missing budget setting gives one clear warning in the log. | PASS |
 | R2 | The credits held back stay untouched until 22 January. From then on 10 a day are given out, also after a restart with an empty database. | PASS |
 | R3 | Credits cannot be read: nothing is started, and the gift says why. | PASS |
-| R3b | Clothsy's credit answer fails once or twice: it is asked again, and the gift stays live. After a longer failure, new gifts are live again within seconds of its end. If Clothsy does not answer at all, no page waits longer than 6 seconds. | PASS |
+| R3b | Clothsy's credit answer fails quickly once or twice: it is asked again, and the gift stays live. After a longer failure, new gifts are live again within seconds of its end. If Clothsy does not answer at all, no page waits longer than 6 seconds. | PASS |
 | R4 | Two gifts at the same moment near the reserve: not one start goes below it. Running try-ons count as used before they are charged. | PASS |
 | R5 | 2 try-ons left and a shortlist of 3: all three are samples. A shortlist of 2 is still live. | PASS |
 | R6 | The wrap-front dress is not offered in live mode, and a direct request for it is refused. Sample mode still has it. | PASS |
