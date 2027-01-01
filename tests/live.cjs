@@ -433,6 +433,28 @@ const T = {
     await again.stop(); await fake.close();
   },
 
+  async R3b() {
+    const fake = await startFake({ accountBlips: 2 }), app = await startApp(fake), g = await app.gift();
+    check("R3b two failed credit answers in a row: the new gift is still live", g.mode === "live" && fake.state.accountBlips === 0, `${g.mode} ${g.modeNote ?? ""}`);
+    await app.pass(61 * SEC);
+    fake.set({ accountBlips: 1 });
+    await app.yes(g.r, "live");
+    check("R3b one failed answer at the yes: the gift stays live", fake.state.accountBlips === 0);
+    await app.pass(61 * SEC);
+    fake.set({ noAccount: true });
+    const off = await app.gift();
+    fake.set({ noAccount: false });
+    await app.pass(16 * SEC);
+    const on = await app.gift();
+    check("R3b after a longer failure, new gifts are live again 16 seconds after it ends", off.mode === "mock" && off.modeNote === "down" && on.mode === "live", `${off.mode}, ${on.mode}`);
+    await app.pass(61 * SEC);
+    fake.set({ accountMs: 20000 });
+    const took = async () => { const t = Date.now(); await (await fetch(app.url + "/", { headers: { "x-test-visitor": ADDRESS } })).text(); return Date.now() - t; };
+    const first = await took(), second = await took();
+    check("R3b Clothsy does not answer at all: the home page waits 6 seconds at most, and the next visitor not at all", first > 3000 && first < 6000 && second < 1000, `${first} ms, ${second} ms`);
+    await app.stop(); await fake.close();
+  },
+
   async R3() {
     const fake = await startFake({ noAccount: true }), app = await startApp(fake), g = await app.finish();
     check("R3 credits cannot be read: labelled samples with the reason, no start", g.mode === "mock" && g.modeNote === "down" && g.end.state === "done" && g.end.fittings.every((f) => f.result?.alt.startsWith("Sample picture:")) && fake.posts.length === 0 && fake.uploads === 0, `${g.mode} ${g.modeNote}`);

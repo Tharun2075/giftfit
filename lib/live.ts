@@ -14,8 +14,13 @@ export type OffReason = "down" | "used_up";
 
 const OFF_MS = 5 * 60_000;
 const CREDITS_MS = 60_000;
+// An unreadable answer is forgotten much sooner: every gift made until then is a sample gift for good.
+const NO_CREDITS_MS = 15_000;
 const DAY_MS = 24 * 3600_000;
 const ACCOUNT_TIMEOUT_MS = 4_000;
+// Up to three tries, but never longer than this together: a page may be waiting for the answer.
+const ACCOUNT_TRIES = 3;
+const ACCOUNT_TOTAL_MS = 5_000;
 // A start whose end we never saw (its gift was closed) is counted as not yet charged for this long.
 const UNSEEN_MS = 15 * 60_000;
 // A new database cannot know of try-ons started just before it, and Clothsy charges them only when they end
@@ -57,7 +62,7 @@ function hardLine(t: number): number {
   return Math.max(t < until ? envInt("LIVE_RESERVE", 100) : 0, envInt("LIVE_CREDIT_FLOOR", 0));
 }
 
-const shared = globalThis as unknown as { giftfitCredits?: Promise<void> | null; giftfitLiveSweep?: number; giftfitBudgetWarned?: boolean };
+const shared = globalThis as unknown as { giftfitCredits?: Promise<unknown> | null; giftfitLiveSweep?: number; giftfitBudgetWarned?: boolean };
 
 /** One clear line in the server log when the budget is not set. Called at server start. */
 export function warnBudget() {
@@ -85,23 +90,32 @@ async function credits(fresh: boolean): Promise<number | null> {
   let c = await get("credits");
   const settled = Number((await get("born"))?.at ?? 0) + SETTLE_MS;
   const early = !!c && Number(c.at) < settled && now() >= settled; // read while an older server's try-ons could still be running
-  if (!c || fresh || early || Math.abs(now() - Number(c.at)) > CREDITS_MS) {
+  if (!c || fresh || early || Math.abs(now() - Number(c.at)) > (c.v === null ? NO_CREDITS_MS : CREDITS_MS)) {
     shared.giftfitCredits ??= ask().finally(() => (shared.giftfitCredits = null));
     await shared.giftfitCredits;
     c = await get("credits");
   }
   return c && c.v !== null ? Number(c.v) : null;
 }
-async function ask() {
-  const at = now(); // before the question: a try-on that ends while we ask may not be in the answer
-  try {
-    const n = (await client({ mode: "live", timeoutMs: ACCOUNT_TIMEOUT_MS, maxRetries: 0 }).account.credits()) as unknown;
-    const left = typeof n === "number" ? n : Number((n as { credits?: unknown } | null)?.credits ?? NaN);
-    await put("credits", Number.isFinite(left) ? String(left) : null, at);
-  } catch (e) {
-    const { status } = errCode(e);
-    if (status === 401 || status === 403) await setLiveOff("down");
-    await put("credits", null, at);
+async function ask(): Promise<unknown> {
+  const end = Date.now() + ACCOUNT_TOTAL_MS;
+  for (let tries = 1; ; tries++) {
+    const at = now(); // before the question: a try-on that ends while we ask may not be in the answer
+    try {
+      const timeoutMs = Math.min(ACCOUNT_TIMEOUT_MS, end - Date.now());
+      const n = (await client({ mode: "live", timeoutMs, maxRetries: 0 }).account.credits()) as unknown;
+      const left = typeof n === "number" ? n : Number((n as { credits?: unknown } | null)?.credits ?? NaN);
+      if (Number.isFinite(left)) return put("credits", String(left), at);
+    } catch (e) {
+      const { status } = errCode(e);
+      if (status === 401 || status === 403) {
+        await setLiveOff("down");
+        return put("credits", null);
+      }
+    }
+    // One bad answer is no outage: on 1 January 2027 a single 502 here turned a minute of new gifts into samples.
+    if (tries >= ACCOUNT_TRIES || end - Date.now() < 800) return put("credits", null);
+    await new Promise((r) => setTimeout(r, 300));
   }
 }
 

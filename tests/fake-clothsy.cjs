@@ -10,6 +10,8 @@
 //   credits       what GET /account reports; a finished picture takes one
 //   refuseKey     true: every call answers 401 INVALID_API_KEY
 //   noAccount     true: GET /account answers 500, so the credits cannot be read
+//   accountMs     GET /account answers only after this many ms
+//   accountBlips  this many GET /account answer 502, then it works again
 //   down          503 or 502: every POST /tryons answers that (uploads and /account still work)
 //   busy          this many POST /tryons answer 429 with `retryAfter` seconds (it counts down)
 //   fail          part of a garment title: that piece ends as "failed"
@@ -31,7 +33,7 @@ const XMP = `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <?xpacket end="w"?>`;
 
 async function startFake(settings = {}, port = 0) {
-  const state = { delayMs: 500, credits: 100, refuseKey: false, noAccount: false, down: 0, busy: 0, retryAfter: 1, fail: "", format: "jpeg", rejectPhoto: false, broke: false, silent: "", uploadMs: 0, ...settings };
+  const state = { delayMs: 500, credits: 100, refuseKey: false, noAccount: false, accountBlips: 0, accountMs: 0, down: 0, busy: 0, retryAfter: 1, fail: "", format: "jpeg", rejectPhoto: false, broke: false, silent: "", uploadMs: 0, ...settings };
   const result = await sharp({ create: { width: 600, height: 800, channels: 3, background: "#A8A09A" } })
     .composite([{ input: Buffer.from('<svg width="600" height="800"><circle cx="300" cy="200" r="90" fill="#B8A26A"/><rect x="170" y="310" width="260" height="380" rx="40" fill="#f4f1ea"/><text x="300" y="770" font-size="34" text-anchor="middle" fill="#fff">FAKE CLOTHSY RESULT</text></svg>') }])
     .jpeg({ quality: 88 }).withXmp(XMP).toBuffer();
@@ -53,6 +55,8 @@ async function startFake(settings = {}, port = 0) {
     if (p.startsWith("/results/")) { const b = files[state.format]; res.writeHead(200, { "content-type": "image/jpeg", "content-length": b.length }); return res.end(b); } // the header always says JPEG: the app must look at the bytes
     if (state.refuseKey) return json(401, { error: "This API key is not valid.", code: "INVALID_API_KEY" });
     if (p === "/account") for (const j of jobs.values()) if (Date.now() >= j.readyAt) end(j); // charged when it ends, whether or not anybody asks for the picture
+    if (p === "/account" && state.accountMs) await new Promise((r) => setTimeout(r, state.accountMs));
+    if (p === "/account" && state.accountBlips > 0) { state.accountBlips--; return json(502, { error: "Bad gateway.", code: "UNAVAILABLE" }); }
     if (p === "/account") return state.noAccount ? json(500, { error: "No answer.", code: "INTERNAL_ERROR" }) : json(200, { credits: state.credits, scope: "key" });
     if (req.method === "POST" && p === "/images") { if (state.uploadMs) await new Promise((r) => setTimeout(r, state.uploadMs)); uploads++; return json(201, { id: `img_${uploads}`, expiresAt: new Date(Date.now() + 864e5).toISOString() }); }
     if (req.method === "POST" && p === "/tryons") {

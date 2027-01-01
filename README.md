@@ -15,9 +15,9 @@
 - **Finished:** 18 of 18, with 0 errors, for 18 credits.
 - **Time from start to ready:** median 12.2 s, fastest 6.5 s, slowest 21.2 s, with up to 6 started at once. The photo upload (about 0.6 s) and the download (about 0.5 s) come on top.
 - **AI label:** Clothsy's own label was inside 18 of 18 files.
-- **Garment kept its shape and details:** 15 of 18, judged by eye by an AI assistant, not a formal test. The 3 misses: the wrap top on the man, twice, and the white shirt once, which came back knee-long on the full-length photo. On the woman the wrap top counts as kept, but its front crossing is softer.
-- **Colour:** small shifts on several pictures (the henley a little bluer, the overshirt a little lighter, the wrap top paler).
-- **What we changed:** the wrap top is not offered in live mode.
+- **Garment kept its shape and details:** 15 of 18, judged by eye by an AI assistant, not a formal test. The 3 misses: the wrap-front dress on the man, twice, and the white shirt once, which came back knee-long on the full-length photo. On the woman the wrap-front dress counts as kept, but its front crossing is softer.
+- **Colour:** small shifts on several pictures (the henley a little bluer, the overshirt a little lighter, the wrap-front dress paler).
+- **What we changed:** the wrap-front dress is not offered in live mode.
 
 ![Three real Clothsy AI try-ons of one gift, next to the garment photos](docs/live-try-ons.jpg)
 
@@ -228,9 +228,10 @@ T21 to T29, R1 to R11, D1 to D3, H1, H2 and Q1 to Q6 run the live mode against `
 | R1 | The database is lost twice in one day: the day's 10 try-ons are still the limit. A missing budget setting gives one clear warning in the log. | PASS |
 | R2 | The credits held back stay untouched until 22 January. From then on 10 a day are given out, also after a restart with an empty database. | PASS |
 | R3 | Credits cannot be read: nothing is started, and the gift says why. | PASS |
+| R3b | Clothsy's credit answer fails once or twice: it is asked again, and the gift stays live. After a longer failure, new gifts are live again within seconds of its end. If Clothsy does not answer at all, no page waits longer than 6 seconds. | PASS |
 | R4 | Two gifts at the same moment near the reserve: not one start goes below it. Running try-ons count as used before they are charged. | PASS |
 | R5 | 2 try-ons left and a shortlist of 3: all three are samples. A shortlist of 2 is still live. | PASS |
-| R6 | The wrap top is not offered in live mode, and a direct request for it is refused. Sample mode still has it. | PASS |
+| R6 | The wrap-front dress is not offered in live mode, and a direct request for it is refused. Sample mode still has it. | PASS |
 | R7 | The server is killed while three try-ons are being started, or their answers are lost. The page does not say that no credit was used, and the day's places stay taken. | PASS |
 | R8 | The server is killed during the photo upload: after 3 minutes the page asks for the photo again, and the second photo gives three pictures. Live and sample mode. | PASS |
 | R9 | The disk is lost with three try-ons still running and 104 credits: no new start, so the held-back 100 stay untouched. 15 minutes later the normal line applies again. | PASS |
@@ -246,7 +247,7 @@ T21 to T29, R1 to R11, D1 to D3, H1, H2 and Q1 to Q6 run the live mode against `
 | Q5 | A recorded gift can be declined, deleted and expires. A reload, a second tab and a server restart in the middle of the wait lose nothing. | PASS |
 | Q6 | The whole recorded demo works with the keyboard alone, and nothing moves under reduced motion. | PASS |
 
-226/226 checks pass. R7 to R11 came from two independent reviews that broke earlier versions; on those versions they fail. To see that the tests notice a fault, we broke three rules on purpose, each in its own copy: the unchanged result file, the reserve, and the check of which consent text was read. T21, then R1, R2, R4 and R5, then T23 failed, as they should. For the recorded demo we put seven faults into one copy: Q1, Q2, Q3, Q5 and Q6 failed.
+230/230 checks pass. R7 to R11 came from two independent reviews that broke earlier versions; on those versions they fail. To see that the tests notice a fault, we broke three rules on purpose, each in its own copy: the unchanged result file, the reserve, and the check of which consent text was read. T21, then R1, R2, R4 and R5, then T23 failed, as they should. For the recorded demo we put seven faults into one copy: Q1, Q2, Q3, Q5 and Q6 failed.
 
 ## Limits
 
@@ -261,7 +262,7 @@ T21 to T29, R1 to R11, D1 to D3, H1, H2 and Q1 to Q6 run the live mode against `
 - **Wording follows the mode:** every text that is true in only one mode (headline, photo handling, footer, wait steps, speed, credits, captions) is in `lib/mode-copy.ts`, and each gift page uses the mode of its own gift. Speed and seconds are shown in live mode only; the "under 30 seconds" line is quoted from the [Clothsy docs](https://clothsyai.fabricvton.com/docs/api).
 - **Live try-ons are limited, on purpose.** Each finished try-on costs one Clothsy credit, and the credits are few. So there is a limit per day and per visitor, and a number of credits is held back until a set date, so that the try-ons last. A gift starts live only when there is enough for all its pieces; with 2 left, a gift of 3 is a sample gift. If Giftfit cannot read how many credits are left, it starts nothing. Giftfit also starts at most 12 try-ons a minute, and further pieces show "waiting its turn".
 - **If Clothsy AI stops after a selfie was sent,** the page says so and offers "Try again" or "See sample pictures instead". Both ask for a new selfie, because Giftfit did not keep the first one. It never changes to sample pictures by itself.
-- **The burgundy wrap top is offered in sample mode only.** In a live test the picture came back with the wrong garment shape, so it is switched off for live gifts (`live: false` in `lib/garments.ts`).
+- **The burgundy wrap-front dress is offered in sample mode only.** In a live test the picture came back with the wrong garment shape, so it is switched off for live gifts (`live: false` in `lib/garments.ts`).
 - **No biometric inference:** no body measurements, no emotion or attribute guesses, and no clinical or adaptive-garment claims.
 - **The key stays on the server:** every SDK module imports `server-only`, and T8 proves the key is not in the client bundle.
 - **Garment images** are 6 real Pexels-licence photos (credits in ASSETS.md and the footer).
