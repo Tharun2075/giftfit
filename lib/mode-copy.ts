@@ -248,6 +248,11 @@ export const COPY: Record<Mode, Copy> = {
 
 /** /demo: the recorded gift, and the way to play it with the visitor's own photo. */
 export const DEMO_COPY = {
+  homeGarment: "Tan overshirt with chest pockets",
+  homeWho: "On Arjun",
+  homePick: "Arjun's pick",
+  homeCaption: `Real Clothsy AI try-on, recorded ${RECORDED_ON}. Arjun is an AI-generated person. Fit, colour and drape may differ.`,
+  homeAlt: "Recorded AI try-on of Arjun, an AI-generated person, wearing the tan overshirt with chest pockets.",
   intro: "You play both people: Maya shortlisted three pieces for Arjun. Say yes as Arjun, send his AI-generated selfie, pick a favourite, and watch the try-ons and the pick land on Maya's screen.",
   selfieTitle: "Arjun's selfie",
   selfieLabel: "AI-generated person",

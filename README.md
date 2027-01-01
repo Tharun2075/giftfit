@@ -210,7 +210,7 @@ Start the production build in mock mode with the test hooks on, then run the bro
 
 ### Live mode tests
 
-T21 to T29, R1 to R11, D1 to D3 and Q1 to Q6 run the live mode against `tests/fake-clothsy.cjs`, a fake Clothsy on the same machine. They need no key and never call the real service. Each test starts its own server, database and ports, and at most 4 run at a time:
+T21 to T29, R1 to R11, D1 to D3, H1 and Q1 to Q6 run the live mode against `tests/fake-clothsy.cjs`, a fake Clothsy on the same machine. They need no key and never call the real service. Each test starts its own server, database and ports, and at most 4 run at a time:
 
     npm run build && node tests/live.cjs        # or only some: node tests/live.cjs T21 R4
 
@@ -237,14 +237,15 @@ T21 to T29, R1 to R11, D1 to D3 and Q1 to Q6 run the live mode against `tests/fa
 | R10 | The disk is lost while 9 try-ons run on a day limit of 10: the next selfie is not sent on and nothing starts for two minutes. Then the credits are read anew and exactly one more try-on is given out. Five lost disks in a row start nothing. On the phone, the page says that the photo waits, then sends it by itself; a "no thanks" during the wait sends nothing. | PASS |
 | R11 | A visitor who has used up their own limit opens somebody else's gift link: the gift does not change. Their limit counts only at their own yes and start. | PASS |
 | D1 to D3 | `/demo` played tap by tap with "Use my own photo instead", in a real browser, on both phones: live, with no credits, and with the day's try-ons used up. | PASS |
-| Q1 | The recorded gift on `/demo`, from Start to the pick, at 390 and 1280 px: each piece is ready after its own measured time, the recorded caption is on both phones, all six pictures are byte for byte the shipped files, no screen says live or sample, the pick reaches Maya, and the log says its rows are a replay. | PASS |
+| H1 | The home page shows one recorded try-on, the unchanged file, with its date and the words that Arjun is an AI-generated person, at 390, 768 and 1440 px. It starts no try-on. In sample mode it is not there. | PASS |
+| Q1 | The recorded gift on `/demo`, from Start to the pick, at 390 and 1280 px: each piece is ready after its own measured time, the recorded caption is on both phones, all six pictures are byte for byte the shipped files, no screen says live or sample, the pick reaches Maya, and the log says its rows are a replay. When Arjun deletes his results, the button to Maya's phone goes too. | PASS |
 | Q2 | A recorded gift, its pages and its delete make no call to Clothsy AI, in live mode, with the day's limit at 0, and in sample mode. The day count and the credits do not change. A page name forged by a visitor does not change the home page footer. | PASS |
 | Q3 | A recorded gift refuses a photo in any form. A request for one with other garments or names is refused. A normal or failed live gift never becomes one. | PASS |
 | Q4 | "Use my own photo instead" gives live try-ons in live mode and labelled samples in sample mode, with no word about a recording. | PASS |
 | Q5 | A recorded gift can be declined, deleted and expires. A reload, a second tab and a server restart in the middle of the wait lose nothing. | PASS |
 | Q6 | The whole recorded demo works with the keyboard alone, and nothing moves under reduced motion. | PASS |
 
-199/199 checks pass, twice in a row. R7 to R11 came from two independent reviews that broke earlier versions; on those versions they fail. To see that the tests notice a fault, we broke three rules on purpose, each in its own copy: the unchanged result file, the reserve, and the check of which consent text was read. T21, then R1, R2, R4 and R5, then T23 failed, as they should. For the recorded demo we put seven faults into one copy: Q1, Q2, Q3, Q5 and Q6 failed.
+221/221 checks pass. R7 to R11 came from two independent reviews that broke earlier versions; on those versions they fail. To see that the tests notice a fault, we broke three rules on purpose, each in its own copy: the unchanged result file, the reserve, and the check of which consent text was read. T21, then R1, R2, R4 and R5, then T23 failed, as they should. For the recorded demo we put seven faults into one copy: Q1, Q2, Q3, Q5 and Q6 failed.
 
 ## Limits
 

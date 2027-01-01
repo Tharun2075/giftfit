@@ -733,7 +733,18 @@ async function recordedDemo(id, app, width, { motion = "reduce" } = {}) {
 Object.assign(T, {
   async Q1() {
     const fake = await startFake(), app = await startApp(fake);
-    await recordedDemo("Q1", app, 390);
+    const small = await recordedDemo("Q1", app, 390);
+    // Results deleted after the pick: nothing is left to see on Maya's phone, so the button to it goes too.
+    small.page.on("dialog", (x) => x.accept());
+    await small.page.getByRole("tab", { name: "Arjun's phone" }).click();
+    await small.arjun.locator(tid("pick-none")).click(); // the button went when it was used: a new pick brings it back
+    await small.arjun.locator(tid("pick-1")).click();
+    await small.page.locator(tid("see-maya")).waitFor({ timeout: 5000 });
+    await small.arjun.locator(tid("erase")).click();
+    await small.arjun.locator(tid("expired")).waitFor({ timeout: 15000 });
+    const went = await small.page.locator(tid("see-maya")).waitFor({ state: "detached", timeout: 8000 }).then(() => true, () => false);
+    await small.page.screenshot({ path: `${OUT}/q1-recorded-deleted-in-demo-390.png` });
+    check("Q1 390 px: after Arjun deletes the results the button to Maya's phone is gone", went);
     const { page } = await recordedDemo("Q1", app, 1280, { motion: "no-preference" });
     const log = page.locator('a[href^="/log"]'), tok = new URL(await log.getAttribute("href"), app.url).searchParams.get("token");
     const sheet = await phone(app, `/log?token=${tok}`);
@@ -744,6 +755,31 @@ Object.assign(T, {
     const g = await replayed(app);
     for (const [who, p] of [["arjun", g.recipientPath], ["maya", g.giverPath]]) { const one = await phone(app, p); await pictures(one); await shots(one, `q1-recorded-whole-${who}`); }
     await app.stop(); await fake.close();
+  },
+
+  async H1() {
+    const fake = await startFake();
+    for (const [name, env] of [["live", {}], ["live, none left today", { LIVE_DAILY_TRYONS: "0" }]]) {
+      const app = await startApp(fake, env), calls = fake.starts.length;
+      for (const width of [390, 768, 1440]) {
+        const page = await (await browser.newContext({ viewport: { width, height: 844 } })).newPage();
+        await page.goto(app.url + "/", { waitUntil: "load" });
+        const fig = page.locator(tid("home-result")), text = await fig.innerText(), box = await fig.boundingBox(), sub = await page.locator(".hero-sub").boundingBox();
+        const srcs = await fig.locator("img").evaluateAll((els) => els.map((e) => (e.naturalWidth ? new URL(e.src).pathname : "broken")));
+        const same = sha(Buffer.from(await (await fetch(app.url + srcs[1])).arrayBuffer())) === listing().pieces.find((p) => p.garment === "tan-overshirt").sha256;
+        check(`H1 ${name}, ${width} px: the home page shows the garment, then the recorded try-on as Clothsy sent it, with the pick marked`, srcs.join() === "/garments/tan-overshirt.jpg,/recorded/tan-overshirt.jpg" && same && /Arjun's pick/.test(text), srcs.join());
+        check(`H1 ${name}, ${width} px: it says who made it, when, and that the person is AI-generated; never live or sample`, /Real Clothsy AI try-on, recorded 1 January 2027\. Arjun is an AI-generated person\. Fit, colour and drape may differ/.test(text) && !/\blive\b|sample|stand-in/i.test(text));
+        check(`H1 ${name}, ${width} px: it stands ${width < 760 ? "under" : "beside"} the text, and nothing is wider than the screen`, (width < 760 ? box.y > sub.y + sub.height : box.x >= sub.x + sub.width && box.y < sub.y) && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.screenshot({ path: `${OUT}/h1-home-${name.replace(/\W+/g, "-")}-${width}.png`, fullPage: true });
+        await page.context().close();
+      }
+      check(`H1 ${name}: opening the home page starts no try-on`, fake.starts.length === calls);
+      await app.stop();
+    }
+    const app = await startApp(fake, { CLOTHSY_MODE: "mock" }), page = await phone(app, "/");
+    check("H1 sample mode: the picture is not there, because no page may credit Clothsy AI", (await page.locator(tid("home-result")).count()) === 0 && !/Clothsy AI try-on/.test(await page.locator("main").innerText()));
+    await app.stop();
+    await fake.close();
   },
 
   async Q2() {
