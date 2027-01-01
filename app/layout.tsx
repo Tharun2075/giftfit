@@ -30,7 +30,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             Giftfit
           </Link>
           <nav className="nav">
-            <Link href="/demo">Demo mode</Link>
+            <Link href="/demo">Try the demo</Link>
           </nav>
         </header>
         {children}
