@@ -19,7 +19,9 @@ export function DemoMode({ site }: { site: "mock" | "live" }) {
   const arjun = useRef<HTMLIFrameElement>(null), mayaTab = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const on = (e: MessageEvent) => {
-      if (e.origin === window.location.origin && e.source === arjun.current?.contentWindow && e.data?.giftfit === "picked") setPicked(true);
+      if (e.origin !== window.location.origin || e.source !== arjun.current?.contentWindow) return;
+      if (e.data?.giftfit === "picked") setPicked(true);
+      else if (e.data?.giftfit === "unpicked") setPicked(false);
     };
     window.addEventListener("message", on);
     return () => window.removeEventListener("message", on);

@@ -714,7 +714,12 @@ async function recordedDemo(id, app, width, { motion = "reduce" } = {}) {
   const lead = page.locator(tid("see-maya"));
   if (wide) await page.waitForTimeout(500); else await lead.waitFor({ timeout: 5000 });
   const led = wide ? !(await lead.isVisible()) : await lead.evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
-  if (!wide) await lead.click();
+  if (!wide) { // it goes when the pick is taken back, and returns with a new pick
+    await arjun.locator(tid("pick-none")).click();
+    await lead.waitFor({ state: "detached", timeout: 5000 });
+    await arjun.locator(tid("pick-1")).click();
+    await lead.click();
+  }
   await maya.locator(tid("picked-badge")).waitFor({ timeout: 15000 });
   await snap("8-maya-pick", maya.locator(tid("picked-badge")));
   check(`${id} ${width} px: the pick arrives on Maya's phone${wide ? "" : ", one tap on the button that appears after it"}`, led && (await maya.locator(tid("pick-status")).innerText()) === "Arjun's pick");

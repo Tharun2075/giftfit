@@ -45,10 +45,10 @@ export function RecipientFlow({ token }: { token: string }) {
     const t = setInterval(tick, 1000);
     return () => clearInterval(t);
   }, [held, open]);
-  // On /demo this page sits in a frame: tell the page around it that a piece was picked.
-  const pick = gift?.pick;
+  // On /demo this page sits in a frame: tell the page around it whether a piece is picked.
+  const pick = gift?.state === "expired" ? undefined : gift?.pick;
   useEffect(() => {
-    if (typeof pick === "number" && window.parent !== window) window.parent.postMessage({ giftfit: "picked" }, window.location.origin);
+    if (window.parent !== window) window.parent.postMessage({ giftfit: typeof pick === "number" ? "picked" : "unpicked" }, window.location.origin);
   }, [pick]);
   const root = useStepFocus(gift ? `${gift.state}:${gift.attempt}` : null);
   if (error && !gift) return <p className="alert" role="alert">{error}</p>;
