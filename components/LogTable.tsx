@@ -17,8 +17,9 @@ export function LogTable() {
     let adm = "";
     try { adm = sessionStorage.getItem("giftfit-admin") || ""; } catch {}
     const load = async () => {
-      const r = await fetch(token ? `/api/log?token=${encodeURIComponent(token)}` : "/api/log", { cache: "no-store", headers: adm ? { "x-admin-token": adm } : {} });
-      if (!alive) return;
+      // A lost connection is not an answer: keep what is shown, the next round asks again.
+      const r = await fetch(token ? `/api/log?token=${encodeURIComponent(token)}` : "/api/log", { cache: "no-store", headers: adm ? { "x-admin-token": adm } : {} }).catch(() => null);
+      if (!alive || !r) return;
       if (!r.ok) { setDenied(true); return; }
       setDenied(false);
       const d = await r.json();

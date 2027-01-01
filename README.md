@@ -98,7 +98,7 @@ A gift costs **1 to 3 Clothsy try-ons** (one per shortlisted piece). Rejected ph
 
 ## Request log of a real gift (live mode, real Clothsy AI)
 
-One whole gift on a local server with a real key, 1 January 2027 (times in UTC). The person is AI-generated. One selfie and three garments go up once, then three try-ons start, each with its own key and `consent: true`. All three pictures were on the phone 14.6 s after the selfie was sent, and the gift used 3 credits. These are all 17 calls, the credit check first; job ids are shortened ([screenshot](docs/request-log-live.png)).
+One whole gift on a local server with a real key, 1 January 2027 (times in UTC). The person is AI-generated. One selfie and three garments go up once, then three try-ons start, each with its own key and `consent: true`. All three pictures were on the phone 14.6 s after the photo was chosen, and the gift used 3 credits. These are all 17 calls, the credit check first; job ids are shortened ([screenshot](docs/request-log-live.png)).
 
 ```
 12:24:43.293  GET /account            -                                              try 1  200  -         418 ms

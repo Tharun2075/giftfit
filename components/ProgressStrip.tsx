@@ -21,7 +21,7 @@ export function ProgressStrip({ gift, skew, who }: { gift: GiftView; skew: numbe
   const steps = copy.steps(gift.fittings.filter((f) => f.state === "done").length, total);
   if (turn && ready === 0) steps.splice(1, 1);
   const step = steps.length - 1;
-  // Clothsy reports no progress. A live piece takes 6 to 16 s, so the bar follows the clock: about half
+  // Clothsy reports no progress. A live piece usually takes 6 to 16 s (slowest measured 21 s), so the bar follows the clock: about half
   // at 6 s, 85% at 16 s, then ever slower. It is full only when this screen is gone.
   // A recorded gift takes the same time again, so it has the same bar.
   const pct = live || recorded ? Math.min(96, Math.max(96 * (1 - Math.exp(-secs / 7.5)), (ready / total) * 90)) : ((1 + ready) / (1 + total)) * 100;

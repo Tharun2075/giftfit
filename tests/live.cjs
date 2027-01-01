@@ -760,6 +760,8 @@ Object.assign(T, {
       check(`Q2 ${name}: day count, start list, credits and stand-in jobs are unchanged`, (await counts()) === before && fake.state.credits === 100, before);
       check(`Q2 ${name}: the footer of all four pages is the recorded one`, foots.every((f) => f.startsWith("Recorded demo: real try-ons made by Clothsy AI on 1 January 2027")), foots[0]);
       if (!Object.keys(env).length) { await phone(app, "/"); check(`Q2 ${name}: the spy works: the home page does ask for the credits`, fake.calls > calls, `${fake.calls} call`); }
+      const forged = await (await fetch(app.url + "/", { headers: { "x-giftfit-page": "/demo" } })).text();
+      check(`Q2 ${name}: a page name sent by a visitor does not turn the home page footer into the recorded one`, forged.includes("footer-mode") && !/footer-mode[^>]*>\s*Recorded demo/.test(forged));
       await app.stop(); await fake.close();
     }
     // Recorded gifts take nothing from the limits of a normal gift.
