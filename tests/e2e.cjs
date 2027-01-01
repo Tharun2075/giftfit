@@ -743,6 +743,8 @@ async function scopedLog(req, tok) {
         seen.push(await p.evaluate(() => { const h = document.querySelector("[data-step]"), b = h.getBoundingClientRect(); return { text: h.textContent, top: Math.round(b.top), ok: b.top >= 0 && b.bottom < innerHeight / 2 && document.activeElement === h, y: Math.round(scrollY), header: Math.round(document.querySelector("header.top").getBoundingClientRect().bottom) }; }));
       };
       const y0 = await p.evaluate(() => Math.round(scrollY));
+      // The first screen has a marked heading too, and this test itself has just scrolled past it: measure from the tap on.
+      await p.evaluate(() => new Promise((ok) => { let n = 0; const f = () => (++n > 15 ? ((window.__off = []), ok()) : requestAnimationFrame(f)); f(); }));
       await p.click('[data-testid="consent"]');
       await at("consented");
       await uploadPhoto(p, fixture);
