@@ -710,10 +710,14 @@ async function recordedDemo(id, app, width, { motion = "reduce" } = {}) {
   await tab("Arjun");
   await arjun.locator(tid("pick-1")).click();
   await snap("7-picked", arjun.locator(tid("pick-1")));
-  await tab("Maya");
+  // On a phone a button leads to Maya's screen; with both screens side by side it is not there.
+  const lead = page.locator(tid("see-maya"));
+  if (wide) await page.waitForTimeout(500); else await lead.waitFor({ timeout: 5000 });
+  const led = wide ? !(await lead.isVisible()) : await lead.evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
+  if (!wide) await lead.click();
   await maya.locator(tid("picked-badge")).waitFor({ timeout: 15000 });
   await snap("8-maya-pick", maya.locator(tid("picked-badge")));
-  check(`${id} ${width} px: the pick arrives on Maya's phone`, (await maya.locator(tid("pick-status")).innerText()) === "Arjun's pick");
+  check(`${id} ${width} px: the pick arrives on Maya's phone${wide ? "" : ", one tap on the button that appears after it"}`, led && (await maya.locator(tid("pick-status")).innerText()) === "Arjun's pick");
   const bad = said.map((s) => s.match(/.{0,40}(\blive\b|sample|stand-in).{0,20}/i)?.[0]).filter(Boolean);
   check(`${id} ${width} px: no screen says live, sample or stand-in`, said.length === 7 && !bad.length, bad[0] ?? `${said.length} screens read`);
   const over = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth) || await arjun.locator("html").evaluate((h) => h.scrollWidth > h.clientWidth);

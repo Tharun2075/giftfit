@@ -85,9 +85,11 @@ input[type="text"] { width: 100%; padding: 12px; border: 1px solid var(--line); 
 .tabs { display: flex; gap: 6px; margin-bottom: 10px; }
 .tabs button { flex: 1; min-height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; cursor: pointer; }
 .tabs button[aria-selected="true"] { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+.tabs button { scroll-margin-top: 12px; }
+.handoff { position: sticky; bottom: 12px; margin-top: 10px; }
 .frames { display: grid; gap: 12px; }
 .frames iframe { width: 100%; height: 78vh; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
-@media (min-width: 900px) { .frames { grid-template-columns: 1fr 1fr; } .frames iframe { display: block !important; } .tabs { display: none; } }
+@media (min-width: 900px) { .frames { grid-template-columns: 1fr 1fr; } .frames iframe { display: block !important; } .tabs, .handoff { display: none; } }
 
 /* Log viewer */
 table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }

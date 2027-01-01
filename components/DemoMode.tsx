@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchRetry, WAKING } from "./net";
 import { showMode } from "./giftMode";
 import { DEMO } from "@/lib/demo";
@@ -14,6 +14,22 @@ export function DemoMode({ site }: { site: "mock" | "live" }) {
   const [busy, setBusy] = useState<"recorded" | "own" | null>(null);
   const [waking, setWaking] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // On a phone only one of the two screens shows, so after Arjun's pick a button leads to Maya's.
+  const [picked, setPicked] = useState(false);
+  const arjun = useRef<HTMLIFrameElement>(null), mayaTab = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const on = (e: MessageEvent) => {
+      if (e.origin === window.location.origin && e.source === arjun.current?.contentWindow && e.data?.giftfit === "picked") setPicked(true);
+    };
+    window.addEventListener("message", on);
+    return () => window.removeEventListener("message", on);
+  }, []);
+  function showMaya() {
+    setTab("g");
+    setPicked(false);
+    mayaTab.current?.focus({ preventScroll: true });
+    mayaTab.current?.scrollIntoView({ block: "start" });
+  }
   async function start(kind: "recorded" | "own") {
     setBusy(kind);
     setErr(null);
@@ -46,11 +62,14 @@ export function DemoMode({ site }: { site: "mock" | "live" }) {
       <p className="note"><a href={`/log?token=${paths.g.split("/").pop()}`} target="_blank" rel="noopener">Request log for this gift</a></p>
       <div className="tabs" role="tablist">
         <button role="tab" aria-selected={tab === "r"} onClick={() => setTab("r")}>Arjun&apos;s phone</button>
-        <button role="tab" aria-selected={tab === "g"} onClick={() => setTab("g")}>Maya&apos;s phone</button>
+        <button role="tab" ref={mayaTab} aria-selected={tab === "g"} onClick={showMaya}>Maya&apos;s phone</button>
       </div>
       <div className="frames">
         <iframe title="Maya's phone (giver)" src={paths.g} style={{ display: tab === "g" ? "block" : "none" }} />
-        <iframe title="Arjun's phone (recipient)" src={paths.r} style={{ display: tab === "r" ? "block" : "none" }} />
+        <iframe ref={arjun} title="Arjun's phone (recipient)" src={paths.r} style={{ display: tab === "r" ? "block" : "none" }} />
+      </div>
+      <div className="handoff" role="status">
+        {picked && tab === "r" && <button className="btn block" onClick={showMaya} data-testid="see-maya">{DEMO_COPY.handoff}</button>}
       </div>
     </div>
   );

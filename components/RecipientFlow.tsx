@@ -45,6 +45,11 @@ export function RecipientFlow({ token }: { token: string }) {
     const t = setInterval(tick, 1000);
     return () => clearInterval(t);
   }, [held, open]);
+  // On /demo this page sits in a frame: tell the page around it that a piece was picked.
+  const pick = gift?.pick;
+  useEffect(() => {
+    if (typeof pick === "number" && window.parent !== window) window.parent.postMessage({ giftfit: "picked" }, window.location.origin);
+  }, [pick]);
   const root = useStepFocus(gift ? `${gift.state}:${gift.attempt}` : null);
   if (error && !gift) return <p className="alert" role="alert">{error}</p>;
   if (!gift) return <p className="muted">Opening your gift...</p>;

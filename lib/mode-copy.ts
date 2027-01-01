@@ -253,6 +253,7 @@ export const DEMO_COPY = {
   selfieLabel: "AI-generated person",
   selfieNote: "Already chosen for you. No photo of yours is needed.",
   send: "Send this selfie",
+  handoff: "Arjun's pick is in. See it on Maya's phone",
   measured: (s: number) => `Recorded on ${RECORDED_ON}: ${s} s`,
   own: "Use my own photo instead",
   /** Beside that choice. live: the site runs in live mode; whether a try-on is free right now is asked after the tap. */
