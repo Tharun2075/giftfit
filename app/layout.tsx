@@ -5,6 +5,8 @@ import { headers } from "next/headers";
 import { pageMode } from "@/lib/live";
 import { byAnyToken } from "@/lib/gifts";
 import { FooterMode } from "@/components/ModeText";
+import { EarlyTaps } from "@/components/EarlyTaps";
+import { EARLY } from "@/lib/early";
 import { COPY, type Mode } from "@/lib/mode-copy";
 import "./globals.css";
 
@@ -33,6 +35,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     // App is light only (dark mode is in the cut list; it stays in BRAND.lock).
     <html lang="en" data-theme="light" className={`${display.variable} ${body.variable} ${mono.variable}`}>
       <body>
+        <script dangerouslySetInnerHTML={{ __html: EARLY }} />
         <header className="top">
           {/* A full load: the footer's text belongs to the page that was asked for. */}
           {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
@@ -63,6 +66,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             </p>
           </div>
         </footer>
+        <EarlyTaps />
       </body>
     </html>
   );

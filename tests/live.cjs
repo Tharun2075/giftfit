@@ -782,6 +782,48 @@ Object.assign(T, {
     await fake.close();
   },
 
+  async H2() {
+    const fake = await startFake(), app = await startApp(fake, { CLOTHSY_MODE: "mock" });
+    // Our code comes 3 s after the page, as on a slow line or a host that has just woken up.
+    const late = async (p) => {
+      const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage(), errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.route(/_next\/static\/.*\.js/, async (r) => { await sleep(3 * SEC); await r.continue().catch(() => {}); });
+      await page.goto(app.url + p, { waitUntil: "commit" });
+      return { page, errors };
+    };
+    const gifts = async () => Number((await app.sql("SELECT count(*) n FROM gifts"))[0].n);
+    const demo = await late("/demo");
+    for (let i = 0; i < 3; i++) await demo.page.click(tid("demo-start"));
+    check("H2 /demo: a tap before the page is ready shows on the button", (await demo.page.locator(`${tid("demo-start")}[data-early]`).count()) === 1);
+    await demo.page.locator("iframe").first().waitFor({ state: "attached", timeout: 20 * SEC });
+    await sleep(SEC);
+    check("H2 /demo: it then starts the demo by itself, once for three taps", (await gifts()) === 1 && !demo.errors.length, demo.errors.join());
+    const { page, errors } = await late("/");
+    for (const g of SHORT.slice(0, 2)) await page.click(`[data-garment="${g}"]`);
+    await page.fill("#rn", "Arjun");
+    await page.fill("#gn", "Maya");
+    await page.click(tid("make-link"));
+    await page.waitForURL(/\/g\//, { timeout: 20 * SEC });
+    await page.waitForSelector(tid("recipient-link"));
+    const [made] = await app.sql("SELECT * FROM gifts ORDER BY rowid DESC LIMIT 1"), got = [made.recipient_name, made.giver_name, ...JSON.parse(made.shortlist)].join();
+    check("H2 home page: two pieces, both names and the button, all before it is ready, make one right gift", (await gifts()) === 2 && got === ["Arjun", "Maya", ...SHORT.slice(0, 2)].join() && !errors.length, got + errors.join());
+    const undo = await late("/");
+    for (const g of [SHORT[0], SHORT[1], SHORT[0]]) await undo.page.click(`[data-garment="${g}"]`);
+    await undo.page.waitForFunction(() => !window.giftfitEarly, null, { timeout: 20 * SEC });
+    await sleep(300);
+    const pressed = await undo.page.locator('[data-garment][aria-pressed="true"]').evaluateAll((els) => els.map((e) => e.dataset.garment));
+    check("H2 home page: a garment tapped twice before the page is ready stays out", pressed.join() === SHORT[1], pressed.join());
+    const half = await late("/");
+    await half.page.fill("#rn", "Arjun");
+    await half.page.waitForFunction(() => !window.giftfitEarly, null, { timeout: 20 * SEC });
+    await sleep(300);
+    await half.page.click(`[data-garment="${SHORT[0]}"]`);
+    check("H2 home page: a name typed early is still there, and later taps work as always", (await half.page.inputValue("#rn")) === "Arjun" && /^1 of 3/.test(await half.page.locator(tid("counter")).innerText()));
+    await app.stop();
+    await fake.close();
+  },
+
   async Q2() {
     for (const [name, env] of [["live mode on", {}], ["live mode on, no try-ons left for today", { LIVE_DAILY_TRYONS: "0" }], ["live mode off", { CLOTHSY_MODE: "mock" }]]) {
       const fake = await startFake(), app = await startApp(fake, env);

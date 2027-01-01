@@ -4,7 +4,7 @@
 
 **What makes this gift flow different:** the giver sees the try-ons and the answer before paying.
 
-**Hosted demo: https://giftfit-27k1.onrender.com** It runs this version in live mode, with a daily limit on real try-ons. Open `/demo` for the recorded gift. Free hosting: the first visit after 15 idle minutes takes about a minute to wake, and demo gifts reset when the server sleeps.
+**Hosted demo: https://giftfit-27k1.onrender.com** It runs this version in live mode, with a daily limit on real try-ons. Open `/demo` for the recorded gift. Free hosting: the first visit after 15 idle minutes shows the host's own loading screen for up to a minute, then the page opens by itself, and demo gifts reset when the server sleeps.
 
 **Live and sample mode.** The code calls Clothsy AI through the official `clothsy-ai` SDK, and a normal gift has one of two modes. In sample mode a stand-in inside Giftfit's own server answers, and every picture is captioned "Sample picture, not a real try-on". In live mode Clothsy AI makes the pictures. The mode belongs to each gift, so one gift never mixes live and sample pictures. When live try-ons are used up or not available, new gifts are sample gifts and the page says why. Only `/demo` can make a recorded gift: a normal gift never becomes one, and a failed live gift never falls back to it. On `/demo`, "Use my own photo instead" makes a normal gift.
 
@@ -210,7 +210,7 @@ Start the production build in mock mode with the test hooks on, then run the bro
 
 ### Live mode tests
 
-T21 to T29, R1 to R11, D1 to D3, H1 and Q1 to Q6 run the live mode against `tests/fake-clothsy.cjs`, a fake Clothsy on the same machine. They need no key and never call the real service. Each test starts its own server, database and ports, and at most 4 run at a time:
+T21 to T29, R1 to R11, D1 to D3, H1, H2 and Q1 to Q6 run the live mode against `tests/fake-clothsy.cjs`, a fake Clothsy on the same machine. They need no key and never call the real service. Each test starts its own server, database and ports, and at most 4 run at a time:
 
     npm run build && node tests/live.cjs        # or only some: node tests/live.cjs T21 R4
 
@@ -238,6 +238,7 @@ T21 to T29, R1 to R11, D1 to D3, H1 and Q1 to Q6 run the live mode against `test
 | R11 | A visitor who has used up their own limit opens somebody else's gift link: the gift does not change. Their limit counts only at their own yes and start. | PASS |
 | D1 to D3 | `/demo` played tap by tap with "Use my own photo instead", in a real browser, on both phones: live, with no credits, and with the day's try-ons used up. | PASS |
 | H1 | The home page shows one recorded try-on, the unchanged file, with its date and the words that Arjun is an AI-generated person, at 390, 768 and 1440 px. It starts no try-on. In sample mode it is not there. | PASS |
+| H2 | The page is drawn 3 s before its code arrives, as on a slow line or a host that has just woken up. Taps, names and garments entered in that gap are kept and run once: the demo starts by itself, one right gift is made, and a garment tapped twice stays out. | PASS |
 | Q1 | The recorded gift on `/demo`, from Start to the pick, at 390 and 1280 px: each piece is ready after its own measured time, the recorded caption is on both phones, all six pictures are byte for byte the shipped files, no screen says live or sample, the pick reaches Maya, and the log says its rows are a replay. When Arjun deletes his results, the button to Maya's phone goes too. | PASS |
 | Q2 | A recorded gift, its pages and its delete make no call to Clothsy AI, in live mode, with the day's limit at 0, and in sample mode. The day count and the credits do not change. A page name forged by a visitor does not change the home page footer. | PASS |
 | Q3 | A recorded gift refuses a photo in any form. A request for one with other garments or names is refused. A normal or failed live gift never becomes one. | PASS |
@@ -245,7 +246,7 @@ T21 to T29, R1 to R11, D1 to D3, H1 and Q1 to Q6 run the live mode against `test
 | Q5 | A recorded gift can be declined, deleted and expires. A reload, a second tab and a server restart in the middle of the wait lose nothing. | PASS |
 | Q6 | The whole recorded demo works with the keyboard alone, and nothing moves under reduced motion. | PASS |
 
-221/221 checks pass. R7 to R11 came from two independent reviews that broke earlier versions; on those versions they fail. To see that the tests notice a fault, we broke three rules on purpose, each in its own copy: the unchanged result file, the reserve, and the check of which consent text was read. T21, then R1, R2, R4 and R5, then T23 failed, as they should. For the recorded demo we put seven faults into one copy: Q1, Q2, Q3, Q5 and Q6 failed.
+226/226 checks pass. R7 to R11 came from two independent reviews that broke earlier versions; on those versions they fail. To see that the tests notice a fault, we broke three rules on purpose, each in its own copy: the unchanged result file, the reserve, and the check of which consent text was read. T21, then R1, R2, R4 and R5, then T23 failed, as they should. For the recorded demo we put seven faults into one copy: Q1, Q2, Q3, Q5 and Q6 failed.
 
 ## Limits
 
