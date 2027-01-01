@@ -80,6 +80,30 @@ In mock mode the "Clothsy AI API" column is a stand-in inside our own server, so
 
 A gift costs **1 to 3 Clothsy try-ons** (one per shortlisted piece). Rejected photos and rejected garments cost nothing, and a retry on the same Idempotency-Key is charged once.
 
+## Request log of a real gift (live mode, real Clothsy AI)
+
+One whole gift on a local server with a real key, 1 January 2027 (times in UTC). The person is AI-generated. One selfie and three garments go up once, then three try-ons start, each with its own key and `consent: true`. All three pictures were on the phone 14.6 s after the selfie was sent, and the gift used 3 credits. These are all 17 calls, the credit check first; job ids are shortened ([screenshot](docs/request-log-live.png)).
+
+```
+12:24:43.293  GET /account            -                                              try 1  200  -         418 ms
+12:24:47.220  POST /images            -                                              try 1  201  -         738 ms
+12:24:47.961  POST /images            -                                              try 1  201  -         248 ms
+12:24:47.962  POST /images            -                                              try 1  201  -         421 ms
+12:24:47.962  POST /images            -                                              try 1  201  -         522 ms
+12:24:48.425  POST /tryons            gf-43353f04-7c5e-406e-94db-8b2aec214675-a1-g1  try 1  202  -        1300 ms  consent=true
+12:24:48.264  POST /tryons            gf-43353f04-7c5e-406e-94db-8b2aec214675-a1-g0  try 1  202  -        1481 ms  consent=true
+12:24:48.491  POST /tryons            gf-43353f04-7c5e-406e-94db-8b2aec214675-a1-g2  try 1  202  -        1431 ms  consent=true
+12:24:53.610  GET /tryons/36eeeaa5... -                                              try 1  200  pending   176 ms
+12:24:53.611  GET /tryons/102a1cf6... -                                              try 1  200  pending   177 ms
+12:24:53.611  GET /tryons/3d238d1c... -                                              try 1  200  success   263 ms
+12:24:53.877  GET /result-download    -                                              try 1  200  -         141 ms
+12:24:56.401  GET /tryons/102a1cf6... -                                              try 1  200  pending   151 ms
+12:24:56.401  GET /tryons/36eeeaa5... -                                              try 1  200  success   212 ms
+12:24:56.615  GET /result-download    -                                              try 1  200  -         137 ms
+12:24:59.256  GET /tryons/102a1cf6... -                                              try 1  200  success   221 ms
+12:24:59.478  GET /result-download    -                                              try 1  200  -         136 ms
+```
+
 ## Request log of a test run (mock mode: no call reached Clothsy AI)
 
 Each gift has its own log page at `/log?token=<gift token>` ([screenshot](docs/request-log.png)). The excerpts below are pasted from that log for three test gifts in the browser suite, with `CLOTHSY_MODE=mock` and `MOCK_LATENCY_MS=5000` (times in UTC). The log stores no image ids, no photos and no result links (the download is logged as `/result-download`).
