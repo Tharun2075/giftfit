@@ -1202,6 +1202,7 @@ async function scopedLog(req, tok) {
     const B = `http://127.0.0.1:${port}`;
     for (let i = 0; i < 60; i++) { if (await req.get(B + "/").then((r) => r.ok(), () => false)) break; await sleep(500); }
     const sql = async (q, args = []) => { const c = createClient({ url: `file:${file}`, timeout: 5000 }); try { return (await c.execute({ sql: q, args })).rows; } finally { c.close(); } };
+    await sql("UPDATE live_state SET at=at-120000 WHERE k='born'"); // a new database starts nothing live for two minutes (R10 in live.cjs)
     const until = async (what, ok) => { for (let i = 0; i < 400; i++) { if (ok()) return; await sleep(50); } throw new Error(`waited 20 s for ${what}`); };
     const seen = (kind, from = 0) => vendor.calls.slice(from).filter((c) => c.kind === kind).length;
     const post = async (tok, a, opt = {}) => (await req.post(`${B}/api/gifts/r/${tok}/${a}`, { timeout: 60000, ...opt })).json();

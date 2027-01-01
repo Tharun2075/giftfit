@@ -1,10 +1,10 @@
 "use client";
 import { fetchRetry } from "./net";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePoll } from "./usePoll";
 import { ProgressStrip } from "./ProgressStrip";
 import { ResultReveal } from "./ResultReveal";
-import { AFTER_LIVE, COPY, LIVE_FAILED, OFF_NOTICE } from "@/lib/mode-copy";
+import { AFTER_LIVE, COPY, HELD, LIVE_FAILED, OFF_NOTICE } from "@/lib/mode-copy";
 import { useStepFocus } from "./useStepFocus";
 
 // Shrink to <=1600 px JPEG in the browser: keeps it under 4 MB and drops EXIF/GPS.
@@ -26,6 +26,24 @@ export function RecipientFlow({ token }: { token: string }) {
   const { gift, error, refresh, setGift, skew } = usePoll("r", token);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  // A photo that waits on this phone until a server that has just started may begin try-ons.
+  const [held, setHeld] = useState<{ photo: Blob; until: number } | null>(null);
+  const [left, setLeft] = useState(0);
+  const send = useRef<(photo: Blob) => void>(() => {});
+  const open = gift?.state === "consented" || gift?.state === "rejected";
+  useEffect(() => {
+    if (!held) return;
+    if (!open) return setHeld(null); // declined, deleted or expired meanwhile: drop the photo
+    const tick = () => {
+      const ms = held.until - Date.now();
+      if (ms > 0) return setLeft(Math.ceil(ms / 1000));
+      setHeld(null);
+      send.current(held.photo);
+    };
+    tick();
+    const t = setInterval(tick, 1000);
+    return () => clearInterval(t);
+  }, [held, open]);
   const root = useStepFocus(gift ? `${gift.state}:${gift.attempt}` : null);
   if (error && !gift) return <p className="alert" role="alert">{error}</p>;
   if (!gift) return <p className="muted">Opening your gift...</p>;
@@ -46,7 +64,8 @@ export function RecipientFlow({ token }: { token: string }) {
         body,
       }, (w) => w && setMsg("Waking up, a few seconds..."));
       const j = await r.json();
-      if (!r.ok) setMsg(j.error ?? "Something went wrong.");
+      if (j.code === "JUST_STARTED" && body instanceof FormData) setHeld({ photo: body.get("photo") as Blob, until: Date.now() + Number(j.waitMs) + 500 });
+      else if (!r.ok) setMsg(j.error ?? "Something went wrong.");
       else setGift(j);
       if (!r.ok) await refresh();
     } catch {
@@ -59,11 +78,14 @@ export function RecipientFlow({ token }: { token: string }) {
     const f = e.target.files?.[0];
     e.target.value = "";
     if (!f) return;
-    const blob = await toJpeg(f);
+    await sendPhoto(await toJpeg(f));
+  }
+  async function sendPhoto(photo: Blob) {
     const fd = new FormData();
-    fd.append("photo", blob, "me.jpg");
+    fd.append("photo", photo, "me.jpg");
     await post("fit", fd, false);
   }
+  send.current = sendPhoto;
 
   // A piece has left the catalogue: nothing to try on or pick, but saying no and deleting always work.
   if (gift.unavailable)
@@ -138,14 +160,15 @@ export function RecipientFlow({ token }: { token: string }) {
             <div className="row">
               <label className="btn" style={{ marginBottom: 0 }}>
                 Take a selfie
-                <input type="file" accept="image/jpeg,image/png" capture="user" onChange={onPhoto} className="file" disabled={busy} data-testid="selfie" />
+                <input type="file" accept="image/jpeg,image/png" capture="user" onChange={onPhoto} className="file" disabled={busy || !!held} data-testid="selfie" />
               </label>
               <label className="btn secondary" style={{ marginBottom: 0 }}>
                 Upload a photo
-                <input type="file" accept="image/jpeg,image/png" onChange={onPhoto} className="file" disabled={busy} data-testid="upload" />
+                <input type="file" accept="image/jpeg,image/png" onChange={onPhoto} className="file" disabled={busy || !!held} data-testid="upload" />
               </label>
             </div>
             {busy && <p className="note" aria-live="polite">Sending your photo securely...</p>}
+            {held && !busy && <p className="note" data-testid="held">{HELD(left)}</p>}
             <ul className="retention">{retention.map((l) => <li key={l}>{l}</li>)}</ul>
             <button className="btn quiet" disabled={busy} onClick={() => post("decline")}>Changed my mind, no thanks</button>
           </div>

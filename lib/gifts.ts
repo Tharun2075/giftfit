@@ -4,7 +4,7 @@ import type { InValue } from "@libsql/client";
 import { all, db, one, run } from "./db";
 import { client, errCode, garmentImageId, mayStart, mode, resultBytes, scrubUrls, type Mode } from "./clothsy";
 import { now as clock } from "./clock";
-import { endStart, giftNeverStarted, liveOff, neverStarted, releaseStart, reserveStarts, setLiveOff, setLiveOn, sweepLive, type OffReason } from "./live";
+import { endStart, giftNeverStarted, liveOff, neverStarted, releaseStart, reserveStarts, setLiveOff, settleMs, setLiveOn, sweepLive, type OffReason } from "./live";
 import { burnCaption } from "./caption";
 import { COPY } from "./mode-copy";
 import { garmentById, offered, type Garment } from "./garments";
@@ -103,7 +103,7 @@ const SWEEP_EVERY_MS = 30_000;
 const UPLOAD_LOST = "The upload was cut off. Please send your photo again.";
 
 export class GiftError extends Error {
-  constructor(public code: string, message: string, public status = 400) {
+  constructor(public code: string, message: string, public status = 400, public waitMs?: number) {
     super(message);
   }
 }
@@ -210,8 +210,9 @@ const TO_SAMPLES = { mode: "mock", consent_at: null, consent_adult: null, consen
 /**
  * For the recipient's page: a live gift while live is off. Before any yes it becomes a sample gift, so
  * the sample text is what they read. After a yes it never changes by itself: the page says what is wrong.
+ * visitor: only at the yes. Anybody may open the link, and their own limit must not change the gift.
  */
-export async function checkLive(g: Gift, visitor: string): Promise<Gift> {
+export async function checkLive(g: Gift, visitor?: string): Promise<Gift> {
   if (g.mode !== "live" || (g.state !== "created" && g.state !== "consented") || unavailable(g)) return g;
   if (g.state === "created" && !allOffered(idsOf(g), "live")) return (await cas(g, "created", { ...TO_SAMPLES, mode_note: null })) ?? byId(g.id);
   const off = await liveOff(idsOf(g).length, visitor);
@@ -383,6 +384,10 @@ export async function startFit(t: string, photo: Uint8Array, contentType: string
     throw new GiftError("ALREADY_FITTING", COPY[cur.mode].busy, 409);
   if (!/^image\/(jpeg|png)$/.test(contentType)) throw new GiftError("UNSUPPORTED_IMAGE", "Use a JPEG or PNG photo.", 400);
   if (photo.byteLength > 4 * 1024 * 1024) throw new GiftError("IMAGE_TOO_LARGE", "Photo is over 4 MB.", 413);
+
+  // Just after a restart with an empty disk: nothing is sent yet, the gift stays as it is and the page sends the photo again by itself.
+  const wait = cur.mode === "live" ? await settleMs() : 0;
+  if (wait > 0) throw new GiftError("JUST_STARTED", "Giftfit has just started up. Your photo has not been sent to Clothsy AI yet.", 409, wait);
 
   const attempt = cur.attempt + 1;
   const now = clock();

@@ -39,6 +39,8 @@ async function startFake(settings = {}, port = 0) {
   const files = { jpeg: result, png: await picture.clone().png().toBuffer(), webp: await picture.clone().webp().toBuffer(), html: Buffer.from("<!doctype html><p>Not a picture</p>") };
   const posts = [], starts = [], jobs = new Map();
   let uploads = 0;
+  const fails = (job) => !!state.fail && job.title.toLowerCase().includes(state.fail.toLowerCase());
+  const end = (job) => { if (!job.ended) { job.ended = true; if (!fails(job)) state.credits--; } };
   const server = http.createServer(async (req, res) => {
     const chunks = [];
     for await (const c of req) chunks.push(c);
@@ -49,6 +51,7 @@ async function startFake(settings = {}, port = 0) {
     if (p === "/_state") return json(200, { ...state, uploads, starts: starts.length, posts: posts.map(({ at, key, status }) => ({ at, key, status })) });
     if (p.startsWith("/results/")) { const b = files[state.format]; res.writeHead(200, { "content-type": "image/jpeg", "content-length": b.length }); return res.end(b); } // the header always says JPEG: the app must look at the bytes
     if (state.refuseKey) return json(401, { error: "This API key is not valid.", code: "INVALID_API_KEY" });
+    if (p === "/account") for (const j of jobs.values()) if (Date.now() >= j.readyAt) end(j); // charged when it ends, whether or not anybody asks for the picture
     if (p === "/account") return state.noAccount ? json(500, { error: "No answer.", code: "INTERNAL_ERROR" }) : json(200, { credits: state.credits, scope: "key" });
     if (req.method === "POST" && p === "/images") { if (state.uploadMs) await new Promise((r) => setTimeout(r, state.uploadMs)); uploads++; return json(201, { id: `img_${uploads}`, expiresAt: new Date(Date.now() + 864e5).toISOString() }); }
     if (req.method === "POST" && p === "/tryons") {
@@ -74,8 +77,8 @@ async function startFake(settings = {}, port = 0) {
     const job = jobs.get(p.replace("/tryons/", ""));
     if (!job) return json(404, { error: "Not found.", code: "NOT_FOUND" });
     if (Date.now() < job.readyAt) return json(200, { id: job.id, status: "pending" });
-    const failed = !!state.fail && job.title.toLowerCase().includes(state.fail.toLowerCase());
-    if (!job.ended) { job.ended = true; if (!failed) state.credits--; }
+    const failed = fails(job);
+    end(job);
     return json(200, failed ? { id: job.id, status: "failed", message: "The try-on could not be created." } : { id: job.id, status: "success", resultUrl: `http://127.0.0.1:${server.address().port}/results/${job.id}.jpg` });
   });
   await new Promise((r) => server.listen(port, "127.0.0.1", r));

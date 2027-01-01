@@ -204,7 +204,7 @@ Start the production build in mock mode with the test hooks on, then run the bro
 
 ### Live mode tests
 
-T21 to T29, R1 to R9 and D1 to D3 run the live mode against `tests/fake-clothsy.cjs`, a fake Clothsy on the same machine. They need no key and never call the real service. Each test starts its own server, database and ports, and at most 4 run at a time:
+T21 to T29, R1 to R11 and D1 to D3 run the live mode against `tests/fake-clothsy.cjs`, a fake Clothsy on the same machine. They need no key and never call the real service. Each test starts its own server, database and ports, and at most 4 run at a time:
 
     npm run build && node tests/live.cjs        # or only some: node tests/live.cjs T21 R4
 
@@ -228,9 +228,11 @@ T21 to T29, R1 to R9 and D1 to D3 run the live mode against `tests/fake-clothsy.
 | R7 | The server is killed while three try-ons are being started, or their answers are lost. The page does not say that no credit was used, and the day's places stay taken. | PASS |
 | R8 | The server is killed during the photo upload: after 3 minutes the page asks for the photo again, and the second photo gives three pictures. Live and sample mode. | PASS |
 | R9 | The disk is lost with three try-ons still running and 104 credits: no new start, so the held-back 100 stay untouched. 15 minutes later the normal line applies again. | PASS |
+| R10 | The disk is lost while 9 try-ons run on a day limit of 10: the next selfie is not sent on and nothing starts for two minutes. Then the credits are read anew and exactly one more try-on is given out. Five lost disks in a row start nothing. On the phone, the page says that the photo waits, then sends it by itself; a "no thanks" during the wait sends nothing. | PASS |
+| R11 | A visitor who has used up their own limit opens somebody else's gift link: the gift does not change. Their limit counts only at their own yes and start. | PASS |
 | D1 to D3 | `/demo` played tap by tap in a real browser, on both phones: live, with no credits, and with the day's try-ons used up. | PASS |
 
-124/124 checks pass, twice in a row. R7 to R9 came from an independent review that broke an earlier version; on that version they fail. To see that the tests notice a fault, we broke three rules on purpose, each in its own copy: the unchanged result file, the reserve, and the check of which consent text was read. T21, then R1, R2, R4 and R5, then T23 failed, as they should.
+131/131 checks pass, twice in a row. R7 to R11 came from two independent reviews that broke earlier versions; on those versions they fail. To see that the tests notice a fault, we broke three rules on purpose, each in its own copy: the unchanged result file, the reserve, and the check of which consent text was read. T21, then R1, R2, R4 and R5, then T23 failed, as they should.
 
 ## Limits
 
@@ -275,7 +277,7 @@ These settings protect the credits. All are optional:
 | `LIVE_CREDIT_FLOOR` | 0 | Never go below this many credits |
 | `LIVE_RESERVE` | 100 | Credits held back until `LIVE_RESERVE_UNTIL` |
 | `LIVE_RESERVE_UNTIL` | `2027-01-22T00:00:00Z` | When the held-back credits are released |
-| `LIVE_BUDGET_FROM`, `LIVE_BUDGET_CREDITS` | not set | First day (`YYYY-MM-DD`) and the credits on that day. With both, the day's limit is also checked against Clothsy's own credit count, so a lost database does not reset it. Try-ons still running when the database is lost are not in that count yet. So while credits are held back, a database under 15 minutes old starts a gift only with one day's limit to spare above the held-back credits. Without them the server writes a warning at start |
+| `LIVE_BUDGET_FROM`, `LIVE_BUDGET_CREDITS` | not set | First day (`YYYY-MM-DD`) and the credits on that day. With both, the day's limit is also checked against Clothsy's own credit count, so a lost database does not reset it. Try-ons still running when the database is lost are not in that count yet. So a new database starts no live try-on for its first two minutes (the slowest of our real ones took 21.2 s), and then reads the credits anew. A photo sent in that time waits on the phone and goes by itself. And while credits are held back, a database under 15 minutes old starts a gift only with one day's limit to spare above the held-back credits. Without them the server writes a warning at start |
 
 Deploying to Vercel needs `DATABASE_URL=libsql://<db>.turso.io` and `DATABASE_AUTH_TOKEN` (Turso free tier): same SQL, same compare-and-set. A serverless host does not keep the 30 second timer running, so there the limit is checked on requests only.
 

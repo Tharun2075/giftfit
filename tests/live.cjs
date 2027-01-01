@@ -44,7 +44,8 @@ let browser;
 const children = new Set(); // servers still running, stopped at the end whatever happens
 
 /** One Giftfit server. `at`: the time its clock starts at. */
-async function startApp(fake, env = {}, { at = noon(Date.now()), db = path.join(TMP, `${crypto.randomUUID()}.db`) } = {}) {
+async function startApp(fake, env = {}, { at = noon(Date.now()), db = path.join(TMP, `${crypto.randomUUID()}.db`), young = false } = {}) {
+  const fresh = !fs.existsSync(db);
   const port = await freePort(), log = [];
   let offset = Math.round(at - Date.now());
   const child = spawn("node", [path.join(APP, "node_modules/next/dist/bin/next"), "start", "-H", "127.0.0.1", "-p", String(port)], {
@@ -91,8 +92,10 @@ async function startApp(fake, env = {}, { at = noon(Date.now()), db = path.join(
     finish: async (ids, visitor) => { const g = await app.play(ids, visitor); return { ...g, end: await app.until(g.r, ["done", "rejected"]) }; },
     /** Everything in the database file, as text. */
     raw: () => ["", "-wal", "-journal"].map((s) => (fs.existsSync(db + s) ? fs.readFileSync(db + s).toString("latin1") : "")).join(""),
-    sql: async (q) => { const c = createClient({ url: `file:${db}` }); try { return (await c.execute(q)).rows; } finally { c.close(); } },
+    sql: async (q) => { const c = createClient({ url: `file:${db}`, timeout: 5000 }); try { return (await c.execute(q)).rows; } finally { c.close(); } },
   };
+  // Live starts nothing in the first two minutes of a new database (R10). The other tests begin after them.
+  if (fresh && !young) await app.sql("UPDATE live_state SET at=at-120000 WHERE k='born'");
   return app;
 }
 
@@ -330,7 +333,7 @@ const T = {
   },
 
   async T27() {
-    const db = path.join(TMP, "old.db"), c = createClient({ url: `file:${db}` });
+    const db = path.join(TMP, "old.db"), c = createClient({ url: `file:${db}`, timeout: 5000 });
     await c.executeMultiple(fs.readFileSync(path.join(__dirname, "old-db-6e85d12.sql"), "utf8"));
     const made = Number((await c.execute("SELECT MIN(created_at) AS t FROM gifts")).rows[0].t);
     const rows = (await c.execute("SELECT * FROM gifts")).rows;
@@ -530,6 +533,58 @@ const T = {
       check(`R8 the photo sent again (${kind}): three pictures`, end.state === "done" && end.fittings.filter((f) => f.result).length === 3 && fake.starts.length === (kind === "live" ? 3 : 0), end.state);
       await app2.stop(); await fake.close();
     }
+  },
+
+  async R10() {
+    const limits = { LIVE_RESERVE: "100", LIVE_DAILY_TRYONS: "10", LIVE_PER_VISITOR_TRYONS: "12" }, young = { young: true };
+    const day = { ...limits, LIVE_BUDGET_FROM: utcDate(Date.now()), LIVE_BUDGET_CREDITS: "200" };
+    const fake = await startFake({ credits: 200, delayMs: 15000 }), app = await startApp(fake, day);
+    for (let i = 0; i < 3; i++) await app.play(SHORT, `v${i}`);
+    await app.crash();
+    const before = [fake.starts.length, fake.uploads], app2 = await startApp(fake, day, young), g = await app2.gift(SHORT, "v4"); // an empty disk, 9 try-ons still running
+    await app2.yes(g.r, "live", "v4");
+    const f = await app2.selfie(g.r, "v4"), s = await app2.see(g.r);
+    check("R10 empty disk while 9 try-ons run: the photo is not sent on, nothing starts, the yes stays", before[0] === 9 && g.mode === "live" && f.status === 409 && f.code === "JUST_STARTED" && f.waitMs > 0 && f.waitMs <= 120000 && s.state === "consented" && !s.photoSent && fake.uploads === before[1] && fake.starts.length === 9, `${f.status} ${f.code}, ${fake.starts.length} starts`);
+    await sleep(Math.max(0, fake.posts.at(-1).at + 15500 - Date.now()));
+    await app2.pass(2 * MIN);
+    const late = await app2.selfie(g.r, "v4"), one = await app2.finish([SHORT[0]], "v5"), more = await app2.finish([SHORT[0]], "v6");
+    check("R10 two minutes later the credits are read anew: 10 starts that day, not one over", late.liveFailed === "used_up" && one.mode === "live" && more.mode === "mock" && fake.starts.length === 10 && fake.state.credits === 190, `${late.liveFailed}, ${one.mode}, ${more.mode}, ${fake.starts.length} starts, ${fake.state.credits} left`);
+    await app2.stop(); await fake.close();
+
+    const few = await startFake({ credits: 113, delayMs: 60000 });
+    for (let i = 0; i < 5; i++) {
+      const a = await startApp(few, limits, young);
+      await a.play(SHORT, `w${i}`);
+      await a.crash();
+    }
+    check("R10 five empty disks in a row within one try-on's time, 113 credits: the 100 held back stay whole", 113 - few.starts.length >= 100, `${few.starts.length} starts`);
+    await few.close();
+
+    // The page: the photo waits on the phone and goes by itself; "no thanks" still works and drops it.
+    const shop = await startFake(), live = await startApp(shop, {}, young), two = [await live.gift(), await live.gift()], pages = [];
+    for (const x of two) { await live.yes(x.r, "live"); pages.push(await phone(live, x.recipientPath)); }
+    await live.pass(110 * SEC - (Date.now() + live.offset - Number((await live.sql("SELECT at FROM live_state WHERE k='born'"))[0].at)));
+    for (const p of pages) await upload(p);
+    const said = await Promise.all(pages.map((p) => p.locator(tid("held")).innerText({ timeout: 6000 }).catch(() => "")));
+    await shots(pages[0], "r10-held");
+    await pages[1].getByRole("button", { name: "Changed my mind, no thanks" }).click();
+    await pages[1].locator(tid("declined")).waitFor();
+    const quiet = shop.uploads === 0;
+    await pages[0].locator(tid("result")).nth(2).waitFor({ timeout: 40000 });
+    check("R10 on the phone: it says the photo waits, then sends it by itself; a no during the wait sends nothing", said.every((t) => /waits on this phone.*about \d+ s/.test(t)) && quiet && shop.starts.length === 3 && (await live.see(two[1].r)).state === "declined", `${said[0]} ${shop.starts.length} starts`);
+    await live.stop(); await shop.close();
+  },
+
+  async R11() {
+    const fake = await startFake(), app = await startApp(fake, { LIVE_PER_VISITOR_TRYONS: "3" }), heavy = ADDRESS, other = "198.51.100.9";
+    const unread = await app.gift(SHORT, other), agreed = await app.gift(SHORT, other);
+    await app.yes(agreed.r, "live", other);
+    await app.finish(SHORT, heavy); // this visitor's own limit is used up now
+    const seen = [await app.see(unread.r, "r", heavy), await app.see(agreed.r, "r", heavy)];
+    check("R11 a visitor over their limit opens somebody else's link: the gift stays live, before and after the yes", seen[0].mode === "live" && seen[0].state === "created" && seen[1].state === "consented", seen.map((v) => `${v.mode} ${v.state}`).join());
+    const late = await app.yes(unread.r, "live", heavy);
+    check("R11 their own yes still meets their limit", late.code === "MODE_CHANGED" && fake.starts.length === 3, late.code);
+    await app.stop(); await fake.close();
   },
 
   async R9() {

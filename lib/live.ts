@@ -18,6 +18,9 @@ const DAY_MS = 24 * 3600_000;
 const ACCOUNT_TIMEOUT_MS = 4_000;
 // A start whose end we never saw (its gift was closed) is counted as not yet charged for this long.
 const UNSEEN_MS = 15 * 60_000;
+// A new database cannot know of try-ons started just before it, and Clothsy charges them only when they end
+// (21 s at most in our runs). So no start until they are in its credit number.
+const SETTLE_MS = 2 * 60_000;
 
 /** A whole number from the environment; anything else (empty, text, negative) means the default. */
 function envInt(name: string, dflt: number): number {
@@ -80,7 +83,9 @@ export async function setLiveOn() {
 /** Credits left, asked at most once a minute and one request at a time. null = no readable answer. */
 async function credits(fresh: boolean): Promise<number | null> {
   let c = await get("credits");
-  if (!c || fresh || Math.abs(now() - Number(c.at)) > CREDITS_MS) {
+  const settled = Number((await get("born"))?.at ?? 0) + SETTLE_MS;
+  const early = !!c && Number(c.at) < settled && now() >= settled; // read while an older server's try-ons could still be running
+  if (!c || fresh || early || Math.abs(now() - Number(c.at)) > CREDITS_MS) {
     shared.giftfitCredits ??= ask().finally(() => (shared.giftfitCredits = null));
     await shared.giftfitCredits;
     c = await get("credits");
@@ -142,6 +147,15 @@ const creditsOk = (n: number, t: number): Cond => {
     args: [n, creditLine(t), hard, t - UNSEEN_MS, hard > 0 ? dailyLimit() : 0],
   };
 };
+/** The first two minutes of a new database are over, and the credits were read after them. */
+const settledOk = (t: number): Cond => ({
+  sql: `NOT EXISTS(SELECT 1 FROM live_state b LEFT JOIN live_state c ON c.k='credits' WHERE b.k='born' AND (b.at>? OR COALESCE(c.at,0)<b.at+${SETTLE_MS}))`,
+  args: [t - SETTLE_MS],
+});
+/** How long until this database may start try-ons; 0 = now. */
+export async function settleMs(): Promise<number> {
+  return Math.max(0, Number((await get("born"))?.at ?? 0) + SETTLE_MS - now());
+}
 const holds = async (c: Cond) => Number((await one<{ ok: number }>(`SELECT (${c.sql}) AS ok`, c.args))?.ok) === 1;
 
 /**
@@ -182,7 +196,7 @@ export async function pageMode(h: Headers, pieces: number): Promise<{ mode: Mode
  */
 export async function reserveStarts(keys: string[], visitor: string): Promise<boolean> {
   const t = now();
-  const conds = [dayOk(keys.length, t), visitorOk(keys.length, t, visitor), creditsOk(keys.length, t)];
+  const conds = [dayOk(keys.length, t), visitorOk(keys.length, t, visitor), creditsOk(keys.length, t), settledOk(t)];
   const r = await run(
     `INSERT INTO live_starts(key,at,visitor) SELECT k.value, ?, ? FROM json_each(?) k WHERE ${conds.map((c) => c.sql).join(" AND ")}`,
     [t, visitor, JSON.stringify(keys), ...conds.flatMap((c) => c.args)],

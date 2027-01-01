@@ -2,7 +2,7 @@ import "server-only";
 import { GiftError } from "./gifts";
 
 export function fail(e: unknown): Response {
-  if (e instanceof GiftError) return Response.json({ error: e.message, code: e.code }, { status: e.status });
+  if (e instanceof GiftError) return Response.json({ error: e.message, code: e.code, ...(e.waitMs ? { waitMs: e.waitMs } : {}) }, { status: e.status });
   console.error(e);
   return Response.json({ error: "Something went wrong.", code: "SERVER_ERROR" }, { status: 500 });
 }

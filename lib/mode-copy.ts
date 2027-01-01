@@ -196,6 +196,9 @@ export const OFF_NOTICE = {
 };
 
 /** The live service failed a gift that had its yes. photoSent: a photo of this gift has gone to Clothsy AI. */
+/** Just after a restart the first live start waits up to two minutes (settleMs in live.ts). */
+export const HELD = (seconds: number) => `Giftfit has just started up. Your photo waits on this phone and has not gone to Clothsy AI. It is sent by itself in about ${seconds} s, so keep this page open.`;
+
 export const LIVE_FAILED = {
   title: "The live try-on did not work",
   why: {
